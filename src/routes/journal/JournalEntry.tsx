@@ -97,3 +97,39 @@ export default function JournalEntry({
     </li>
   )
 }
+
+/** A night with nothing recalled, on the journal's timeline: quieter than a dream, but there. */
+export function BlankNightEntry({ night, onUndo }: { night: string; onUndo: () => void }) {
+  return (
+    <li className="relative grid grid-cols-[3.25rem_1fr] gap-4 sm:grid-cols-[4rem_1fr] sm:gap-6">
+      <div className="pt-3 text-right">
+        <p className="font-serif text-2xl leading-none text-moon-500 tabular-nums sm:text-3xl">
+          {Number(night.slice(8))}
+        </p>
+        <p className="mt-1 text-[11px] tracking-widest text-moon-500 uppercase">
+          {WEEKDAYS[weekdayIndex(night)]}
+        </p>
+      </div>
+
+      <div className="relative flex items-center justify-between gap-3 rounded-2xl border border-dashed border-midnight-700/80 px-4 py-3">
+        {/* A hollow dot on the timeline: a night, but no dream. */}
+        <span
+          className="absolute top-1/2 -left-[0.8125rem] size-2.5 -translate-y-1/2 rounded-full border border-moon-500 bg-midnight-950 ring-4 ring-midnight-950 sm:-left-[1.0625rem]"
+          aria-hidden
+        />
+        <p className="text-sm text-moon-400 italic">
+          <span aria-hidden className="not-italic">☁</span> No dream recalled
+        </p>
+        <button
+          type="button"
+          onClick={onUndo}
+          aria-label={`Remove the no-recall mark for ${formatDreamDate(night)}`}
+          title="Remove"
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-moon-500 transition-colors hover:bg-midnight-800 hover:text-moon-100"
+        >
+          ×
+        </button>
+      </div>
+    </li>
+  )
+}
