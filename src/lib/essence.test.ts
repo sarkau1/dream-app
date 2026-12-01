@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ESSENCE_PERFECT_DAY, essenceFromHabits, isPerfectDay } from './essence'
+import { ESSENCE_PER_HABIT, ESSENCE_PERFECT_DAY, essenceForTick, essenceFromHabits, isPerfectDay } from './essence'
 import { EVERY_DAY, type Habit, type HabitChecks } from './habits'
 
 // 2026-09-28 is a Monday; "today" is Wednesday 2026-09-30.
@@ -41,14 +41,14 @@ describe('isPerfectDay', () => {
 })
 
 describe('essenceFromHabits', () => {
-  it('gives essence only for fully completed days', () => {
+  it('gives a point per tick plus a bonus for each fully completed day', () => {
     const habits = [habit('a'), habit('b')]
     const ticks = checks({
       a: ['2026-09-28', '2026-09-29', TODAY],
       b: ['2026-09-28', TODAY],
     })
-    // Monday and Wednesday complete, Tuesday half done.
-    expect(essenceFromHabits(habits, ticks, TODAY)).toBe(2 * ESSENCE_PERFECT_DAY)
+    // Five ticks; Monday and Wednesday complete, Tuesday half done.
+    expect(essenceFromHabits(habits, ticks, TODAY)).toBe(5 * ESSENCE_PER_HABIT + 2 * ESSENCE_PERFECT_DAY)
   })
 
   it('is zero with no habits or no ticks', () => {
@@ -58,6 +58,26 @@ describe('essenceFromHabits', () => {
 
   it('keeps counting days completed before a habit was stopped', () => {
     const habits = [habit('a', { archivedOn: '2026-09-29' })]
-    expect(essenceFromHabits(habits, checks({ a: ['2026-09-28'] }), TODAY)).toBe(ESSENCE_PERFECT_DAY)
+    expect(essenceFromHabits(habits, checks({ a: ['2026-09-28'] }), TODAY)).toBe(
+      ESSENCE_PER_HABIT + ESSENCE_PERFECT_DAY,
+    )
+  })
+
+  it('doesn’t count ticks after a habit was stopped', () => {
+    const habits = [habit('a', { archivedOn: '2026-09-29' }), habit('b')]
+    // b alone makes Tuesday perfect; a's Tuesday tick is after it stopped.
+    expect(essenceFromHabits(habits, checks({ a: ['2026-09-29'], b: ['2026-09-29'] }), TODAY)).toBe(
+      ESSENCE_PER_HABIT + ESSENCE_PERFECT_DAY,
+    )
+  })
+})
+
+describe('essenceForTick', () => {
+  it('is a point, or a point plus the bonus when it completes the day', () => {
+    const habits = [habit('a'), habit('b')]
+    expect(essenceForTick(habits, checks({ a: [TODAY] }), TODAY)).toBe(ESSENCE_PER_HABIT)
+    expect(essenceForTick(habits, checks({ a: [TODAY], b: [TODAY] }), TODAY)).toBe(
+      ESSENCE_PER_HABIT + ESSENCE_PERFECT_DAY,
+    )
   })
 })

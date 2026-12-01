@@ -150,6 +150,13 @@ export default function Home() {
           </span>
         </Link>
       </section>
+
+      {/* Kept out of the menu: backups are occasional, not everyday. */}
+      <p className="text-center">
+        <Link to="/settings" className="text-xs text-moon-500 transition-colors hover:text-moon-300">
+          Backup &amp; settings
+        </Link>
+      </p>
     </div>
   )
 }

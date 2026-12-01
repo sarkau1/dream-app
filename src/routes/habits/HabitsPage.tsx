@@ -4,7 +4,7 @@ import EssencePop from '../../components/EssencePop'
 import { FormError } from '../../components/TextField'
 import { useHabits } from '../../context/useHabits'
 import { todayLocal } from '../../lib/dates'
-import { ESSENCE_PERFECT_DAY, isPerfectDay } from '../../lib/essence'
+import { essenceForTick } from '../../lib/essence'
 import { currentRun, type Habit, type HabitChecks } from '../../lib/habits'
 import {
   addHabit,
@@ -50,8 +50,8 @@ export default function HabitsPage() {
   const tab: Tab = tabParam === 'mirror' || tabParam === 'diary' ? tabParam : 'today'
   // Loaded once for the whole app (see HabitsProvider): the nav bar's Dream Essence needs them too.
   const { habits, checks, error, setHabits, setChecks, setError } = useHabits()
-  // Bumped each time a tick completes the day, to replay the "+10" pop.
-  const [perfectDayPops, setPerfectDayPops] = useState(0)
+  // The Essence the last tick earned; `key` is bumped on each tick to replay the pop.
+  const [essencePop, setEssencePop] = useState<{ key: number; amount: number } | null>(null)
   // Read when rendering, so the page moves to the new day if it stays open past midnight.
   const today = todayLocal()
   // After a restart, the habits it stopped are left out of Today and the Mirror. They still
@@ -66,7 +66,10 @@ export default function HabitsPage() {
     async (habit: Habit, day: string) => {
       const done = !(checks.get(habit.id)?.has(day) ?? false)
       const next = withCheck(checks, habit.id, day, done)
-      if (done && habits && isPerfectDay(habits, next, day)) setPerfectDayPops((n) => n + 1)
+      if (done && habits) {
+        const amount = essenceForTick(habits, next, day)
+        setEssencePop((prev) => ({ key: (prev?.key ?? 0) + 1, amount }))
+      }
       setChecks((prev) => withCheck(prev, habit.id, day, done))
       setError(null)
       const result = await setCheck(habit.id, day, done)
@@ -142,7 +145,7 @@ export default function HabitsPage() {
     const reloaded = await fetchHabits()
     setHabits(reloaded.habits)
     setChecks(reloaded.checks)
-    setPerfectDayPops(0)
+    setEssencePop(null)
     const error = results.find((r) => r.error)?.error ?? reloaded.error
     setError(error)
     return { error }
@@ -183,10 +186,10 @@ export default function HabitsPage() {
 
       <FormError message={error} />
 
-      {/* Every habit due that day is done. The total is derived from the ticks (see lib/essence). */}
-      {perfectDayPops > 0 && (
+      {/* What the last tick earned. The total is derived from the ticks (see lib/essence). */}
+      {essencePop && (
         <div className="flex justify-center" role="status">
-          <EssencePop key={perfectDayPops} amount={ESSENCE_PERFECT_DAY} />
+          <EssencePop key={essencePop.key} amount={essencePop.amount} />
         </div>
       )}
 

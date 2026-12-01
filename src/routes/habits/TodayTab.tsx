@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import HabitEditSheet from '../../components/habits/HabitEditSheet'
 import HabitForm from '../../components/habits/HabitForm'
+import HabitIdeas from '../../components/habits/HabitIdeas'
 import ReorderList from '../../components/habits/ReorderList'
 import ProgressRing from '../../components/habits/ProgressRing'
 import { addDays, formatDreamDate } from '../../lib/dates'
@@ -13,15 +14,6 @@ import {
   type HabitChecks,
 } from '../../lib/habits'
 import type { HabitInput } from '../../lib/habitsApi'
-
-const SUGGESTIONS: HabitInput[] = [
-  { name: 'Meditate 10 min', emoji: '🧘', days: [0, 1, 2, 3, 4, 5, 6] },
-  { name: 'Read 20 pages', emoji: '📖', days: [0, 1, 2, 3, 4, 5, 6] },
-  { name: 'Move for 30 min', emoji: '🏃', days: [0, 1, 2, 3, 4, 5, 6] },
-  { name: 'Drink 2 L of water', emoji: '💧', days: [0, 1, 2, 3, 4, 5, 6] },
-  { name: 'Reality check ×5', emoji: '👁', days: [0, 1, 2, 3, 4, 5, 6] },
-  { name: 'No phone in bed', emoji: '📵', days: [0, 1, 2, 3, 4, 5, 6] },
-]
 
 const EMPTY = new Set<string>()
 
@@ -200,22 +192,29 @@ export default function TodayTab({
             honestly, how you’re really doing.
           </p>
         </div>
-        <div className="space-y-2">
-          <p className="text-sm text-moon-400">Start with one tap:</p>
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTIONS.map((suggestion) => (
-              <button
-                key={suggestion.name}
-                type="button"
-                onClick={() => onAdd(suggestion)}
-                className="min-h-11 rounded-full border border-midnight-700 bg-midnight-900/70 px-4 text-sm text-moon-300 transition hover:border-nebula-400/60 hover:text-moon-100 active:scale-95"
-              >
-                <span aria-hidden>{suggestion.emoji}</span> {suggestion.name}
-              </button>
-            ))}
-          </div>
+        <div className="space-y-3">
+          <p className="text-sm text-moon-400">Pick as many as you like:</p>
+          <HabitIdeas
+            taken={[]}
+            onAdd={async (input) => {
+              const result = await onAdd(input)
+              // Keep the ideas open on the next screen, so picking several is easy.
+              if (!result.error) setAdding(true)
+              return result
+            }}
+          />
         </div>
-        <HabitForm submitLabel="Add habit" onSubmit={onAdd} />
+        <div className="space-y-2">
+          <p className="text-sm text-moon-400">Or make your own:</p>
+          <HabitForm
+            submitLabel="Add habit"
+            onSubmit={async (input) => {
+              const result = await onAdd(input)
+              if (!result.error) setAdding(true)
+              return result
+            }}
+          />
+        </div>
       </div>
     )
   }
@@ -356,15 +355,23 @@ export default function TodayTab({
       )}
 
       {reordering ? null : adding ? (
-        <HabitForm
-          submitLabel="Add habit"
-          onSubmit={async (input) => {
-            const result = await onAdd(input)
-            if (!result.error) setAdding(false)
-            return result
-          }}
-          onCancel={() => setAdding(false)}
-        />
+        <section className="rise-in space-y-5 rounded-3xl border border-midnight-700/80 bg-midnight-900/50 p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-medium text-moon-100">Add habits</h2>
+            <button
+              type="button"
+              onClick={() => setAdding(false)}
+              className="min-h-9 rounded-full border border-aurora-400/60 bg-aurora-400/15 px-4 text-sm text-aurora-200"
+            >
+              Done
+            </button>
+          </div>
+          <HabitIdeas taken={active.map((habit) => habit.name)} onAdd={onAdd} />
+          <div className="space-y-2 border-t border-midnight-700/60 pt-4">
+            <p className="text-sm text-moon-400">Or make your own:</p>
+            <HabitForm submitLabel="Add habit" onSubmit={onAdd} />
+          </div>
+        </section>
       ) : (
         <button
           type="button"

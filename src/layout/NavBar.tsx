@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import LogoMark from '../components/Logo'
 import { useHabits } from '../context/useHabits'
 import { todayLocal } from '../lib/dates'
-import { ESSENCE_PERFECT_DAY, essenceFromHabits } from '../lib/essence'
+import { ESSENCE_PER_HABIT, ESSENCE_PERFECT_DAY, essenceFromHabits } from '../lib/essence'
 import { currentTheme, setTheme, type Theme } from '../lib/theme'
 
 // Dream Web and Progress are hidden for now; their pages still work by URL.
@@ -51,7 +51,7 @@ export default function NavBar() {
 
   const essence = (
     <span
-      title={`Dream Essence: ${ESSENCE_PERFECT_DAY} for every day you complete all your habits`}
+      title={`Dream Essence: ${ESSENCE_PER_HABIT} for every habit you tick off, plus ${ESSENCE_PERFECT_DAY} for a day with all of them done`}
       className="inline-flex items-center gap-1.5 rounded-full border border-aurora-400/30 bg-aurora-400/10 px-3 py-1.5 text-xs font-medium text-aurora-300"
     >
       <span aria-hidden="true">✦</span>
@@ -59,33 +59,6 @@ export default function NavBar() {
       {habits === null ? '…' : essenceFromHabits(habits, checks, todayLocal())}
       <span className="sr-only">Dream Essence</span>
     </span>
-  )
-
-  const settings = (
-    <NavLink
-      to="/settings"
-      onClick={closeMenu}
-      className={({ isActive }) =>
-        `inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm transition-colors ${
-          isActive ? 'bg-nebula-500/20 text-nebula-300' : 'text-moon-400 hover:text-moon-100'
-        }`
-      }
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="3" />
-        <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
-      </svg>
-      Settings
-    </NavLink>
   )
 
   return (
@@ -128,7 +101,6 @@ export default function NavBar() {
               ))}
             </ul>
             {essence}
-            {settings}
           </div>
 
           {/* Mobile: collapse into a menu. */}
@@ -159,8 +131,7 @@ export default function NavBar() {
             </ul>
             <div className="flex flex-wrap items-center gap-3 border-t border-midnight-700/60 pt-4">
               {essence}
-              {settings}
-            </div>
+              </div>
           </div>
         )}
       </nav>
