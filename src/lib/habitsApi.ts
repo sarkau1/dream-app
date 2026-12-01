@@ -1,77 +1,43 @@
-import { friendlyError } from './errors'
+import { addDays, todayLocal } from './dates'
 import type { Habit, HabitChecks } from './habits'
-import { supabase } from './supabaseClient'
+import { attempt, get, getAll, put, remove, storageError, STORES, writeTogether } from './localDb'
 
-// Reads and writes the private habits and habit_checks tables (supabase/schema.sql). The
-// database enforces the honesty rules: no backdating, ticks only for today and yesterday.
+// Reads and writes the habits and their ticks on this device. The honesty rules the app is
+// built around are checked here: a habit starts today, and only today and yesterday can be
+// ticked, unticked or chosen as the day a habit stops.
 
 type Result = Promise<{ error: string | null }>
 
-const toError = (error: { message: string } | null) => ({
-  error: error ? friendlyError(error.message) : null,
-})
-
-interface HabitRow {
-  id: string
-  name: string
-  emoji: string | null
-  days: number[]
-  sort_order: number
-  created_on: string
-  archived_on: string | null
+export interface HabitCheckRecord {
+  key: string
+  habitId: string
+  day: string
 }
 
-const HABIT_COLUMNS = 'id, name, emoji, days, sort_order, created_on, archived_on'
+export const checkKey = (habitId: string, day: string) => `${habitId}|${day}`
 
-const toHabit = (row: HabitRow): Habit => ({
-  id: row.id,
-  name: row.name,
-  emoji: row.emoji,
-  days: row.days,
-  sortOrder: row.sort_order,
-  createdOn: row.created_on,
-  archivedOn: row.archived_on,
-})
-
-// Supabase returns at most 1000 rows a request, and years of ticks can be more than that.
-const PAGE = 1000
-
-async function fetchAllChecks(userId: string) {
-  const rows: { habit_id: string; day: string }[] = []
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from('habit_checks')
-      .select('habit_id, day')
-      .eq('user_id', userId)
-      .order('day')
-      .range(from, from + PAGE - 1)
-    if (error) return { rows, error }
-    rows.push(...((data ?? []) as typeof rows))
-    if (!data || data.length < PAGE) return { rows, error: null }
-  }
+/** Today or yesterday: the only days that can still be changed. */
+function isOpenDay(day: string) {
+  const today = todayLocal()
+  return day <= today && day >= addDays(today, -1)
 }
 
-/** Every habit (archived ones too, since their history still counts) and every tick. */
-export async function fetchHabits(userId: string) {
-  const [habitsResult, checksResult] = await Promise.all([
-    supabase
-      .from('habits')
-      .select(HABIT_COLUMNS)
-      .eq('user_id', userId)
-      .order('sort_order')
-      .order('created_at'),
-    fetchAllChecks(userId),
-  ])
-  const error = habitsResult.error ?? checksResult.error
-  const checks: HabitChecks = new Map()
-  for (const row of checksResult.rows) {
-    if (!checks.has(row.habit_id)) checks.set(row.habit_id, new Set())
-    checks.get(row.habit_id)!.add(row.day)
-  }
-  return {
-    habits: ((habitsResult.data ?? []) as HabitRow[]).map(toHabit),
-    checks,
-    ...toError(error),
+/** Every habit (stopped ones too, since their history still counts) and every tick. */
+export async function fetchHabits() {
+  try {
+    const [habits, rows] = await Promise.all([
+      getAll<Habit & { createdAt?: string }>(STORES.habits),
+      getAll<HabitCheckRecord>(STORES.habitChecks),
+    ])
+    const checks: HabitChecks = new Map()
+    for (const row of rows) {
+      if (!checks.has(row.habitId)) checks.set(row.habitId, new Set())
+      checks.get(row.habitId)!.add(row.day)
+    }
+    habits.sort((a, b) => a.sortOrder - b.sortOrder || (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
+    return { habits: habits as Habit[], checks, error: null }
+  } catch (error) {
+    return { habits: null, checks: new Map() as HabitChecks, error: storageError(error) }
   }
 }
 
@@ -81,60 +47,92 @@ export interface HabitInput {
   days: number[]
 }
 
-export async function addHabit(userId: string, input: HabitInput, sortOrder: number, today: string) {
-  const { data, error } = await supabase
-    .from('habits')
-    .insert({
-      user_id: userId,
-      name: input.name.trim(),
-      emoji: input.emoji,
-      days: input.days,
-      sort_order: sortOrder,
-      created_on: today,
-    })
-    .select(HABIT_COLUMNS)
-    .single()
-  return { habit: data ? toHabit(data as HabitRow) : null, ...toError(error) }
+function validate(input: HabitInput): string | null {
+  if (!input.name.trim()) return 'Give the habit a name.'
+  if (input.days.length === 0) return 'Pick at least one day for the habit.'
+  return null
+}
+
+export async function addHabit(input: HabitInput, sortOrder: number, today: string) {
+  const invalid = validate(input)
+  if (invalid) return { habit: null, error: invalid }
+  const habit: Habit & { createdAt: string } = {
+    id: crypto.randomUUID(),
+    name: input.name.trim(),
+    emoji: input.emoji,
+    days: input.days,
+    sortOrder,
+    createdOn: today,
+    archivedOn: null,
+    createdAt: new Date().toISOString(),
+  }
+  const result = await attempt(() => put(STORES.habits, habit))
+  return { habit: result.error ? null : (habit as Habit), error: result.error }
+}
+
+async function change(id: string, changes: Partial<Habit>): Result {
+  try {
+    const habit = await get<Habit>(STORES.habits, id)
+    if (!habit) return { error: 'That habit could not be found. It may already be gone.' }
+    await put(STORES.habits, { ...habit, ...changes })
+    return { error: null }
+  } catch (error) {
+    return { error: storageError(error) }
+  }
 }
 
 export async function updateHabit(id: string, input: HabitInput): Result {
-  const { error } = await supabase
-    .from('habits')
-    .update({ name: input.name.trim(), emoji: input.emoji, days: input.days })
-    .eq('id', id)
-  return toError(error)
+  const invalid = validate(input)
+  if (invalid) return { error: invalid }
+  return change(id, { name: input.name.trim(), emoji: input.emoji, days: input.days })
 }
 
-/** Archive (stop) a habit from `day`, or bring it back with null. */
+/** Stop a habit from `day`, or bring it back with null. */
 export async function setArchived(id: string, day: string | null): Result {
-  const { error } = await supabase.from('habits').update({ archived_on: day }).eq('id', id)
-  return toError(error)
+  if (day !== null && day < addDays(todayLocal(), -1)) {
+    return { error: 'A habit can only be stopped from today, not from a day in the past.' }
+  }
+  return change(id, { archivedOn: day })
 }
 
-/** Erases the habit and every tick; archiving (setArchived) is the way that keeps the record. */
+/** Erases the habit and every tick; stopping it (setArchived) is the way that keeps the record. */
 export async function deleteHabit(id: string): Result {
-  const { data, error } = await supabase.from('habits').delete().eq('id', id).select('id')
-  if (error) return toError(error)
-  if (!data?.length) return { error: 'That habit could not be found. It may already be gone.' }
-  return { error: null }
+  try {
+    const ticks = (await getAll<HabitCheckRecord>(STORES.habitChecks)).filter((row) => row.habitId === id)
+    await writeTogether([STORES.habits, STORES.habitChecks], (os) => {
+      os(STORES.habits).delete(id)
+      for (const tick of ticks) os(STORES.habitChecks).delete(tick.key)
+    })
+    return { error: null }
+  } catch (error) {
+    return { error: storageError(error) }
+  }
 }
 
-/** Saves a new order: `ids` first to last. Only rows whose position changed are written. */
+/** Saves a new order: `ids` first to last. Only habits whose position changed are written. */
 export async function saveOrder(ids: string[], current: Map<string, number>): Result {
   const changed = ids
     .map((id, index) => ({ id, sortOrder: index + 1 }))
     .filter(({ id, sortOrder }) => current.get(id) !== sortOrder)
-  const results = await Promise.all(
-    changed.map(({ id, sortOrder }) =>
-      supabase.from('habits').update({ sort_order: sortOrder }).eq('id', id),
-    ),
-  )
-  return toError(results.find((result) => result.error)?.error ?? null)
+  try {
+    const habits = await getAll<Habit>(STORES.habits)
+    const byId = new Map(habits.map((habit) => [habit.id, habit]))
+    await writeTogether([STORES.habits], (os) => {
+      for (const { id, sortOrder } of changed) {
+        const habit = byId.get(id)
+        if (habit) os(STORES.habits).put({ ...habit, sortOrder })
+      }
+    })
+    return { error: null }
+  } catch (error) {
+    return { error: storageError(error) }
+  }
 }
 
-export async function setCheck(habitId: string, userId: string, day: string, done: boolean): Result {
-  const { error } = done
-    ? await supabase.from('habit_checks').insert({ habit_id: habitId, user_id: userId, day })
-    : await supabase.from('habit_checks').delete().eq('habit_id', habitId).eq('day', day)
-  return toError(error)
+export async function setCheck(habitId: string, day: string, done: boolean): Result {
+  if (!isOpenDay(day)) return { error: 'Only today and yesterday can be ticked off.' }
+  const key = checkKey(habitId, day)
+  return attempt(() =>
+    done ? put<HabitCheckRecord>(STORES.habitChecks, { key, habitId, day }) : remove(STORES.habitChecks, key),
+  )
 }

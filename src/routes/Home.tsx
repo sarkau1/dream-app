@@ -1,8 +1,5 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/useAuth'
-import Leaderboard from '../components/Leaderboard'
-import { cardClass } from '../styles/ui'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 type Side = 'wake' | 'sleep'
@@ -21,7 +18,7 @@ const sides = {
     icon: '☾',
     title: 'Sleeping life',
     tagline: 'Write down your dreams',
-    description: 'Catch every dream before it fades, private until you share it.',
+    description: 'Catch every dream before it fades. Kept only on this device.',
   },
 } satisfies Record<Side, object>
 
@@ -83,7 +80,6 @@ function HeadLabel({ side, top, onHover }: { side: Side; top: string; onHover: (
 
 export default function Home() {
   useDocumentTitle(null)
-  const { user } = useAuth()
   const navigate = useNavigate()
   const [active, setActive] = useState<Side | null>(null)
 
@@ -154,14 +150,6 @@ export default function Home() {
           </span>
         </Link>
       </section>
-
-      {/* The counts come from a function only signed-in users may call. */}
-      {user && (
-        <section className={`mx-auto max-w-md space-y-3 p-5 ${cardClass}`}>
-          <h2 className="text-lg font-medium text-moon-100">Top dreamers</h2>
-          <Leaderboard userId={user.id} />
-        </section>
-      )}
     </div>
   )
 }

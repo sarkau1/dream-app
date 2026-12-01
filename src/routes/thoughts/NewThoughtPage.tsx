@@ -1,6 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
 import ThoughtForm from '../../components/ThoughtForm'
-import { useAuth } from '../../context/useAuth'
 import { thoughtDraftKey } from '../../lib/drafts'
 import { createThought } from '../../lib/thoughtsApi'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
@@ -10,8 +9,6 @@ const DIARY = '/habits?tab=diary'
 
 export default function NewThoughtPage() {
   useDocumentTitle('Write a thought')
-  // ProtectedRoute guarantees a user here.
-  const userId = useAuth().user?.id ?? null
   const navigate = useNavigate()
 
   return (
@@ -24,12 +21,10 @@ export default function NewThoughtPage() {
       </div>
 
       <ThoughtForm
-        draftKey={userId ? thoughtDraftKey(userId, null) : undefined}
+        draftKey={thoughtDraftKey(null)}
         submitLabel="Save"
         submittingLabel="Saving..."
-        onSubmit={async (values) =>
-          userId ? createThought(userId, values) : { error: 'Log in to write.' }
-        }
+        onSubmit={createThought}
         onSuccess={() => navigate(DIARY)}
       />
     </div>

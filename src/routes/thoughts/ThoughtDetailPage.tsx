@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import DreamCardSkeleton from '../../components/DreamCardSkeleton'
 import { FormError } from '../../components/TextField'
 import ThoughtForm from '../../components/ThoughtForm'
-import { useAuth } from '../../context/useAuth'
 import { formatDreamDate } from '../../lib/dates'
 import { thoughtDraftKey } from '../../lib/drafts'
 import { deleteThought, fetchThought, updateThought } from '../../lib/thoughtsApi'
@@ -16,7 +15,6 @@ const DIARY = '/habits?tab=diary'
 
 export default function ThoughtDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const userId = useAuth().user?.id ?? null
   const navigate = useNavigate()
   const [thought, setThought] = useState<Thought | null>(null)
   const [loading, setLoading] = useState(true)
@@ -82,7 +80,7 @@ export default function ThoughtDetailPage() {
       {editing ? (
         <ThoughtForm
           initialValues={thought}
-          draftKey={userId ? thoughtDraftKey(userId, thought.id) : undefined}
+          draftKey={thoughtDraftKey(thought.id)}
           editsSavedThought
           submitLabel="Save changes"
           submittingLabel="Saving..."

@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { fetchNote, MAX_NOTE_LENGTH, saveNote } from '../lib/dreamSocial'
+import { fetchNote, MAX_NOTE_LENGTH, saveNote } from '../lib/dreamNotes'
 import { useSubmit } from '../lib/useSubmit'
 import { inputClass, primaryButtonClass, secondaryButtonClass } from '../styles/ui'
 import { FormError } from './TextField'
 
 /** The dreamer's private note on their own dream: what they think it means. Never shared. */
-export default function DreamNote({ dreamId, userId }: { dreamId: string; userId: string }) {
+export default function DreamNote({ dreamId }: { dreamId: string }) {
   const [note, setNote] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
@@ -26,7 +26,7 @@ export default function DreamNote({ dreamId, userId }: { dreamId: string; userId
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (draft === null) return
-    if (await submit.run(() => saveNote(dreamId, userId, draft))) {
+    if (await submit.run(() => saveNote(dreamId, draft))) {
       setNote(draft.trim())
       setDraft(null)
     }
@@ -100,7 +100,7 @@ export default function DreamNote({ dreamId, userId }: { dreamId: string; userId
     <section className="space-y-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-5">
       <h2 className="flex items-center gap-2 font-medium text-moon-100">
         Your notes
-        <span className="text-xs font-normal text-amber-300">Only you can see these</span>
+        <span className="text-xs font-normal text-amber-300">What you think it means</span>
       </h2>
       {content}
     </section>

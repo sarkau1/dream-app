@@ -1,25 +1,26 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { DreamInput } from '../types/dream'
-import { friendlyError } from './errors'
-import { supabase } from './supabaseClient'
+import { get, put, remove, storageError, STORES } from './localDb'
 
-// Pictures attached to dreams, in the private dream-images bucket (supabase/schema.sql). Each
-// user writes only under their own folder; a picture can be seen by whoever can see its dream.
+// Pictures attached to dreams, kept on the device in the images store (lib/localDb). A dream's
+// `imagePath` is the id of its picture there.
 
-const BUCKET = 'dream-images'
-/** Mirrors the bucket's file_size_limit in schema.sql. */
+export interface StoredImage {
+  id: string
+  blob: Blob
+  /** A small copy for the journal's thumbnails; null if it couldn't be made. */
+  thumb: Blob | null
+}
+
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-// Pictures are scaled down to this before uploading: plenty for a page, and quick on phones.
+// Pictures are scaled down to this before saving: plenty for a phone screen, and light on storage.
 const MAX_SIDE = 1600
 // Each picture also gets a small copy for the journal's thumbnails.
 const THUMB_SIDE = 320
-// Signed links last an hour; they're renewed a few minutes before they run out.
-const LINK_SECONDS = 60 * 60
-const RENEW_MS = 5 * 60 * 1000
 
 /**
  * The picked file scaled down to at most MAX_SIDE pixels and re-encoded (WebP where the browser
- * can, else JPEG), so a 3 MB PNG from an image generator uploads as a few hundred KB; plus a
+ * can, else JPEG), so a 3 MB PNG from an image generator is saved as a few hundred KB; plus a
  * THUMB_SIDE copy for thumbnails.
  */
 export async function prepareImage(
@@ -35,7 +36,7 @@ export async function prepareImage(
   const blob = await scaled(bitmap, MAX_SIDE)
   const thumb = await scaled(bitmap, THUMB_SIDE)
   bitmap.close()
-  if (!blob) return { blob: null, thumb: null, error: 'That image couldn’t be prepared for upload.' }
+  if (!blob) return { blob: null, thumb: null, error: 'That image couldn’t be prepared.' }
   if (blob.size > MAX_IMAGE_BYTES) {
     return { blob: null, thumb: null, error: 'That image is too large, even scaled down.' }
   }
@@ -55,168 +56,93 @@ async function scaled(bitmap: ImageBitmap, maxSide: number): Promise<Blob | null
   return webp && webp.type === 'image/webp' ? webp : encode('image/jpeg')
 }
 
-/** Where a picture's small copy is kept: "<user>/<id>.webp" becomes "<user>/<id>.thumb.webp". */
-export function thumbPath(path: string): string {
-  return path.replace(/(\.[a-z]+)$/, '.thumb$1')
-}
-
-export async function uploadDreamImage(userId: string, blob: Blob, thumb: Blob | null) {
-  const extension = blob.type === 'image/webp' ? 'webp' : 'jpg'
-  const path = `${userId}/${crypto.randomUUID()}.${extension}`
-  // Every upload gets a new name, so the file never changes and can be cached for good.
-  const put = (to: string, body: Blob) =>
-    supabase.storage
-      .from(BUCKET)
-      .upload(to, body, { contentType: body.type, cacheControl: '31536000', upsert: false })
-  const { error } = await put(path, blob)
-  if (error) return { path: null, error: friendlyError(error.message) }
-  // The thumbnail is a nicety: without one the journal shows the full picture.
-  if (thumb && thumb.type === blob.type) await put(thumbPath(path), thumb)
-  return { path, error: null }
-}
-
-/** Best effort: a leftover file only takes space, it's never shown without its dream. */
-export async function removeDreamImages(paths: (string | null | undefined)[]) {
-  const real = paths.filter((path): path is string => Boolean(path))
-  if (real.length === 0) return
-  for (const path of real) {
-    links.delete(linkKey(path, false))
-    links.delete(linkKey(path, true))
+/** Saves a picture and returns its id, to go in the dream's `imagePath`. */
+export async function saveDreamImage(blob: Blob, thumb: Blob | null) {
+  const id = crypto.randomUUID()
+  try {
+    await put<StoredImage>(STORES.images, { id, blob, thumb })
+    return { path: id, error: null }
+  } catch (error) {
+    return { path: null, error: storageError(error) }
   }
-  // Each picture's thumbnail goes with it (removing one that doesn't exist is harmless).
-  await supabase.storage.from(BUCKET).remove([...real, ...real.map(thumbPath)])
 }
 
-/** Every picture the user uploaded, thumbnails included, for deleting the account. */
-export async function removeAllDreamImages(userId: string) {
-  const { data } = await supabase.storage.from(BUCKET).list(userId, { limit: 1000 })
-  const paths = (data ?? []).map((file) => `${userId}/${file.name}`)
-  if (paths.length > 0) await supabase.storage.from(BUCKET).remove(paths)
+/** Best effort: a leftover picture only takes space, it's never shown without its dream. */
+export async function removeDreamImages(ids: (string | null | undefined)[]) {
+  const real = ids.filter((id): id is string => Boolean(id))
+  for (const id of real) {
+    for (const key of [linkKey(id, false), linkKey(id, true)]) {
+      const url = links.get(key)
+      if (url) URL.revokeObjectURL(url)
+      links.delete(key)
+    }
+  }
+  await remove(STORES.images, real).catch(() => undefined)
 }
 
-// Signed links shared by every component on the page, so a picture is only signed once.
-const links = new Map<string, { url: string; expires: number }>()
-// Pictures added before thumbnails were made have no small copy; remembered so it's asked once.
-const noThumb = new Set<string>()
-const RETRY_DELAYS_MS = [1000, 3000, 8000]
-// A picture that couldn't be signed (its file is gone, or the network kept failing) is left alone
-// this long before trying again, so it never loops.
-const COOL_DOWN_MS = 60_000
-const failedAt = new Map<string, number>()
-
-// Outside the hook, since reading the clock while rendering isn't allowed.
-const msUntilRenewal = (expires: number) => Math.max(1000, expires - RENEW_MS - Date.now() + 1000)
-const coolingDown = (key: string) => Date.now() - (failedAt.get(key) ?? 0) < COOL_DOWN_MS
-const clock = () => Date.now()
-
-const linkKey = (path: string, thumb: boolean) => (thumb ? `thumb:${path}` : path)
-
-const fresh = (key: string) => {
-  const link = links.get(key)
-  return link !== undefined && link.expires - Date.now() > RENEW_MS
+/** Forgets every picture link, after the stored data was replaced. */
+export function forgetImageLinks() {
+  for (const url of links.values()) URL.revokeObjectURL(url)
+  links.clear()
 }
 
-/** Signs the pictures (or their thumbnails); false if the request failed. */
-async function sign(paths: string[], thumbs: boolean): Promise<boolean> {
-  const targets = thumbs ? paths.map((path) => (noThumb.has(path) ? path : thumbPath(path))) : paths
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(targets, LINK_SECONDS)
-  if (error || !data) return false
-  const expires = Date.now() + LINK_SECONDS * 1000
-  const withoutThumb: string[] = []
-  data.forEach((item, i) => {
-    const key = linkKey(paths[i], thumbs)
-    if (item.signedUrl) {
-      links.set(key, { url: item.signedUrl, expires })
-      failedAt.delete(key)
-    } else if (targets[i] !== paths[i]) {
-      noThumb.add(paths[i])
-      withoutThumb.push(paths[i])
-    } else failedAt.set(key, Date.now())
-  })
-  // No small copy: show the full picture instead.
-  return withoutThumb.length === 0 || sign(withoutThumb, thumbs)
+// Page-local links to the stored pictures, shared by every component so each is made once.
+const links = new Map<string, string>()
+const linkKey = (id: string, thumb: boolean) => (thumb ? `thumb:${id}` : id)
+
+async function link(id: string, thumb: boolean): Promise<string | null> {
+  const key = linkKey(id, thumb)
+  const known = links.get(key)
+  if (known) return known
+  const stored = await get<StoredImage>(STORES.images, id).catch(() => undefined)
+  if (!stored) return null
+  // Don't make a second link if another component got there while this one was reading.
+  const raced = links.get(key)
+  if (raced) return raced
+  const url = URL.createObjectURL(thumb ? (stored.thumb ?? stored.blob) : stored.blob)
+  links.set(key, url)
+  return url
 }
 
 /**
- * Viewable links for the given pictures, by path; missing ones fill in once signed. Links are
- * renewed before they run out, signing is retried when it fails, and `reload` re-signs a picture
- * that didn't load (pass it to the image's onError).
+ * Viewable links for the given pictures, by id; missing ones fill in once read from storage.
+ * `reload` is kept for the image's onError, though a stored picture doesn't expire.
  */
 export function useDreamImageUrls(
-  paths: (string | null | undefined)[],
+  ids: (string | null | undefined)[],
   { thumbnails = false } = {},
-): { urls: Map<string, string>; reload: (path: string) => void } {
-  const wanted = [...new Set(paths.filter((path): path is string => Boolean(path)))].sort()
+): { urls: Map<string, string>; reload: (id: string) => void } {
+  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))].sort()
   const wantedKey = wanted.join('|')
-  // When the links were last looked at; set again when new ones arrive, they're about to expire,
-  // or one failed to load.
-  const [now, setNow] = useState(clock)
+  const [, setVersion] = useState(0)
 
   useEffect(() => {
     const all = wantedKey ? wantedKey.split('|') : []
-    const waiting = all.filter((path) => coolingDown(linkKey(path, thumbnails)))
-    const missing = all.filter((path) => !fresh(linkKey(path, thumbnails)) && !waiting.includes(path))
+    const missing = all.filter((id) => !links.has(linkKey(id, thumbnails)))
+    if (missing.length === 0) return
     let cancelled = false
-    let timer: number | undefined
-    const bump = () => {
-      if (!cancelled) setNow(clock())
-    }
-
-    if (missing.length > 0) {
-      void (async () => {
-        for (let attempt = 0; ; attempt++) {
-          const ok = await sign(missing, thumbnails).catch(() => false)
-          if (ok || cancelled) break
-          if (attempt >= RETRY_DELAYS_MS.length) {
-            for (const path of missing) failedAt.set(linkKey(path, thumbnails), clock())
-            break
-          }
-          await new Promise((resolve) => window.setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
-        }
-        bump()
-      })()
-    } else if (waiting.length > 0) {
-      // Try the failed ones again once they've cooled down.
-      timer = window.setTimeout(bump, COOL_DOWN_MS)
-    } else if (all.length > 0) {
-      // Everything is signed: come back just before the first link would need renewing.
-      const soonest = Math.min(...all.map((path) => links.get(linkKey(path, thumbnails))!.expires))
-      timer = window.setTimeout(bump, msUntilRenewal(soonest))
-    }
+    void Promise.all(missing.map((id) => link(id, thumbnails))).then(() => {
+      if (!cancelled) setVersion((v) => v + 1)
+    })
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
     }
-  }, [wantedKey, thumbnails, now])
+  }, [wantedKey, thumbnails])
 
-  const reload = useCallback(
-    (path: string) => {
-      const key = linkKey(path, thumbnails)
-      const link = links.get(key)
-      // A link signed in the last minute is new already; re-signing it again would only loop on a
-      // file that's really gone.
-      if (link && clock() - (link.expires - LINK_SECONDS * 1000) < 60_000) return
-      links.delete(key)
-      setNow(clock())
-    },
-    [thumbnails],
-  )
-
-  // Only links that still work: an expired one would just show a broken picture.
   const urls = new Map<string, string>()
-  for (const path of wanted) {
-    const link = links.get(linkKey(path, thumbnails))
-    if (link && link.expires > now) urls.set(path, link.url)
+  for (const id of wanted) {
+    const url = links.get(linkKey(id, thumbnails))
+    if (url) urls.set(id, url)
   }
-  return { urls, reload }
+  return { urls, reload: () => undefined }
 }
 
-export function useDreamImageUrl(path: string | null | undefined) {
-  const { urls, reload } = useDreamImageUrls([path])
+export function useDreamImageUrl(id: string | null | undefined) {
+  const { urls, reload } = useDreamImageUrls([id])
   return {
-    url: path ? (urls.get(path) ?? null) : null,
+    url: id ? (urls.get(id) ?? null) : null,
     reload: () => {
-      if (path) reload(path)
+      if (id) reload(id)
     },
   }
 }

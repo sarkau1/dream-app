@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import DreamCardSkeleton from '../../components/DreamCardSkeleton'
 import { FormError } from '../../components/TextField'
-import { useAuth } from '../../context/useAuth'
 import { formatDreamMonth, todayLocal } from '../../lib/dates'
 import { fetchThoughts } from '../../lib/thoughtsApi'
 import { primaryButtonClass } from '../../styles/ui'
@@ -29,7 +28,6 @@ function mostCommon(values: string[]): string | null {
 
 /** The diary on the Dusk page: thoughts, reading notes and ideas, apart from the dream journal. */
 export default function DiaryTab() {
-  const userId = useAuth().user?.id ?? null
   const [thoughts, setThoughts] = useState<Thought[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -38,9 +36,8 @@ export default function DiaryTab() {
   const needle = query.trim().toLowerCase()
 
   useEffect(() => {
-    if (!userId) return
     let cancelled = false
-    void fetchThoughts(userId).then(({ thoughts, error }) => {
+    void fetchThoughts().then(({ thoughts, error }) => {
       if (cancelled) return
       setThoughts(thoughts)
       setError(error)
@@ -48,7 +45,7 @@ export default function DiaryTab() {
     return () => {
       cancelled = true
     }
-  }, [userId])
+  }, [])
 
   const all = useMemo(() => thoughts ?? [], [thoughts])
 

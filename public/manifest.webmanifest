@@ -19,7 +19,7 @@
   "shortcuts": [
     {
       "name": "Write a dream",
-      "url": "./dreams/new?from=journal",
+      "url": "./dreams/new",
       "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

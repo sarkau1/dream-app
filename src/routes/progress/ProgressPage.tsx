@@ -9,7 +9,7 @@ import { useBlankNights } from '../../lib/blankNights'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { cardClass, primaryButtonClass } from '../../styles/ui'
 
-const NEW_DREAM = '/dreams/new?from=journal'
+const NEW_DREAM = '/dreams/new'
 const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', 'Sun']
 
 function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {

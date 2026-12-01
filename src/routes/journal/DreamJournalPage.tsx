@@ -10,18 +10,10 @@ import DreamCardSkeleton from '../../components/DreamCardSkeleton'
 import { FormError } from '../../components/TextField'
 import JournalEntry from './JournalEntry'
 
-type JournalFilter = 'all' | 'private' | 'shared'
-
-const JOURNAL_FILTERS: { value: JournalFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'private', label: 'Private' },
-  { value: 'shared', label: 'Shared' },
-]
-
-const NEW_JOURNAL_DREAM = '/dreams/new?from=journal'
+const NEW_JOURNAL_DREAM = '/dreams/new'
 // Cards rendered at first and per "Show more", so a years-long journal doesn't render at once.
 const PAGE_SIZE = 30
-// Wait this long after typing stops before also searching the full text in the database.
+// Wait this long after typing stops before also searching the full text of every dream.
 const SEARCH_DELAY_MS = 300
 
 function mostCommon(values: string[]): string | null {
@@ -44,10 +36,9 @@ export default function DreamJournalPage() {
   // ?q= prefills the search, e.g. when a symbol is clicked in the Dream Web.
   const [searchParams] = useSearchParams()
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '')
-  const [filter, setFilter] = useState<JournalFilter>('all')
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
-  // The journal only holds each dream's opening text, so matches deeper in a dream come from
-  // the database. Tagged with the query they answer so a stale answer is never applied.
+  // The list only holds each dream's opening text, so matches deeper in a dream are looked up
+  // separately. Tagged with the query they answer so a stale answer is never applied.
   const [bodyMatches, setBodyMatches] = useState<{ needle: string; ids: Set<string> } | null>(null)
   const needle = query.trim().toLowerCase()
 
@@ -79,14 +70,13 @@ export default function DreamJournalPage() {
     const deepMatches = bodyMatches?.needle === needle ? bodyMatches.ids : null
     return myDreams.filter(
       (dream) =>
-        (filter === 'all' || (filter === 'private') === dream.isPrivate) &&
-        (!needle ||
+        !needle ||
           deepMatches?.has(dream.id) ||
           [dream.title, dream.preview, dream.mood ?? '', ...dream.symbols].some((text) =>
             text.toLowerCase().includes(needle),
-          )),
+          ),
     )
-  }, [myDreams, needle, filter, bodyMatches])
+  }, [myDreams, needle, bodyMatches])
 
   // Counts per month over every match, so a month cut off by "Show more" still shows its total.
   const monthTotals = useMemo(() => {
@@ -113,13 +103,6 @@ export default function DreamJournalPage() {
     { thumbnails: true },
   )
 
-  const filterClass = (value: JournalFilter) =>
-    `min-h-9 flex-1 rounded-full px-4 text-sm transition-colors sm:flex-none ${
-      filter === value
-        ? 'bg-midnight-700 text-moon-100 shadow-inner shadow-black/30'
-        : 'text-moon-500 hover:text-moon-200'
-    }`
-
   const statItems = [
     { label: 'Dreams', value: myDreams.length },
     { label: 'This month', value: stats.thisMonth },
@@ -140,8 +123,8 @@ export default function DreamJournalPage() {
         </p>
         <p className="mt-4 font-serif text-2xl text-moon-100">The first page is blank</p>
         <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-moon-400">
-          Write a dream down the moment you wake, before it fades. Everything here is private
-          unless you choose to share it.
+          Write a dream down the moment you wake, before it fades. It stays on this device,
+          just for you.
         </p>
         <Link to={NEW_JOURNAL_DREAM} className={`mt-6 ${primaryButtonClass}`}>
           Write your first dream
@@ -177,22 +160,6 @@ export default function DreamJournalPage() {
               className="min-h-11 w-full rounded-full border border-midnight-700/70 bg-midnight-900/60 py-2 pr-4 pl-10 text-base text-moon-100 placeholder:text-moon-500 transition-colors focus:border-nebula-400/60 focus:ring-2 focus:ring-nebula-400/20 focus:outline-none sm:text-sm"
             />
           </label>
-          <div role="group" aria-label="Filter dreams" className="flex rounded-full border border-midnight-700/70 bg-midnight-900/60 p-1">
-            {JOURNAL_FILTERS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={() => {
-                  setFilter(value)
-                  setVisibleCount(PAGE_SIZE)
-                }}
-                className={filterClass(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
 
         {monthGroups.length === 0 && (
@@ -242,7 +209,7 @@ export default function DreamJournalPage() {
         <div>
           <p className="text-xs tracking-[0.3em] text-nebula-300/80 uppercase">Sleeping life</p>
           <h1 className="mt-2 font-serif text-4xl text-moon-100 sm:text-5xl">Dream Journal</h1>
-          <p className="mt-2 text-sm text-moon-400">Every dream you remember, private by default.</p>
+          <p className="mt-2 text-sm text-moon-400">Every dream you remember, kept on this device.</p>
         </div>
         <Link to={NEW_JOURNAL_DREAM} className={`shrink-0 ${primaryButtonClass}`}>
           <span aria-hidden>✎</span> Write a dream

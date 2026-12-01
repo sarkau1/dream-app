@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { buildDreamGraph } from '../../lib/buildDreamGraph'
 import DreamNetworkGraph from '../../components/DreamNetworkGraph'
-import { useAuth } from '../../context/useAuth'
 import { useDreamPosts } from '../../context/useDreamPosts'
 import { formatDreamDate } from '../../lib/dates'
 import type { DreamGraphEntry, DreamGraphNode } from '../../types/dreamNetwork'
@@ -22,13 +21,12 @@ function toGraphEntries(dreams: DreamSummary[]): DreamGraphEntry[] {
 
 export default function DreamWeb() {
   useDocumentTitle('Dream Web')
-  const { user, loading: authLoading } = useAuth()
   const { myDreams, loadingMyDreams } = useDreamPosts()
   const navigate = useNavigate()
 
   const myEntries = useMemo(() => toGraphEntries(myDreams), [myDreams])
-  // Rebuild only when something the graph shows changes: sharing or unsharing a dream hands
-  // us a new myDreams array, but shouldn't restart the layout.
+  // Rebuild only when something the graph shows changes: an edit that doesn't touch the dates
+  // or symbols hands us a new myDreams array, but shouldn't restart the layout.
   const entriesJson = JSON.stringify(myEntries)
   const graph = useMemo(
     () => buildDreamGraph(JSON.parse(entriesJson) as DreamGraphEntry[]),
@@ -52,20 +50,11 @@ export default function DreamWeb() {
   }
 
   let emptyMessage = null
-  if (!authLoading && !user) {
-    emptyMessage = (
-      <>
-        <Link to="/login" className="text-nebula-300 hover:text-nebula-200">
-          Log in
-        </Link>{' '}
-        to see the web of your own dreams.
-      </>
-    )
-  } else if (user && !loadingMyDreams && myEntries.length === 0) {
+  if (!loadingMyDreams && myEntries.length === 0) {
     emptyMessage = (
       <>
         Tag some symbols when you{' '}
-        <Link to="/dreams/new?from=journal" className="text-nebula-300 hover:text-nebula-200">
+        <Link to="/dreams/new" className="text-nebula-300 hover:text-nebula-200">
           write a dream
         </Link>{' '}
         and they&apos;ll show up here as your own web.

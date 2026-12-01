@@ -14,28 +14,6 @@ const MOOD_COLORS: Record<DreamMood, { dot: string; text: string }> = {
   Confusing: { dot: 'bg-nebula-400 shadow-[0_0_12px_rgba(155,127,255,0.7)]', text: 'text-nebula-300' },
 }
 
-// Read-only here; whether a dream is shared is changed when editing it.
-function Privacy({ dream }: { dream: DreamSummary }) {
-  // A shared dream a moderator hid, or shared while you're suspended, isn't in the feed.
-  const offFeed = !dream.isPrivate && (dream.hiddenAt || dream.authorSuspended)
-  const [icon, label, color, title] = dream.isPrivate
-    ? ['🔒', 'Private', 'text-moon-500', undefined]
-    : offFeed
-      ? [
-          '⚠',
-          'Hidden',
-          'text-rose-300',
-          dream.hiddenAt ? 'Hidden from the feed by a moderator' : 'Not in the feed while you’re suspended',
-        ]
-      : ['◐', 'Shared', 'text-nebula-300', undefined]
-  return (
-    <span title={title} className={`inline-flex items-center gap-1 text-[11px] tracking-wider uppercase ${color}`}>
-      <span aria-hidden>{icon}</span>
-      {label}
-    </span>
-  )
-}
-
 /** A dream on the journal's timeline: the date in the margin, the entry beside it. */
 export default function JournalEntry({
   dream,
@@ -73,7 +51,6 @@ export default function JournalEntry({
           <p className={`text-[11px] font-medium tracking-[0.2em] uppercase ${mood?.text ?? 'text-moon-500'}`}>
             {dream.mood ?? 'Dream'}
           </p>
-          <Privacy dream={dream} />
         </div>
 
         <div className="flex gap-4">

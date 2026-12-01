@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { useAuth } from '../context/useAuth'
 import { useDreamPosts } from '../context/useDreamPosts'
 import { appendDictation } from '../lib/dictation'
 import {
   dreamImagePrompt,
   prepareImage,
   removeDreamImages,
-  uploadDreamImage,
+  saveDreamImage,
   useDreamImageUrl,
 } from '../lib/dreamImages'
 import { clearDraft, draftIsOutdated, loadDraft, saveDraft } from '../lib/drafts'
@@ -22,7 +21,6 @@ import {
 } from '../types/dream'
 import { fieldClass, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../styles/ui'
 import DictationButton from './DictationButton'
-import SuspendedNotice from './SuspendedNotice'
 import { FormError } from './TextField'
 
 // How many of the user's most used signs to offer as one-tap chips.
@@ -46,14 +44,13 @@ interface DreamFormProps {
 }
 
 // The picture isn't part of the autosaved draft (a file can't go in localStorage); it's handled
-// on its own and only uploaded when the dream is saved.
+// on its own and only stored when the dream is saved.
 function withDefaults(values?: Partial<DreamInput>): DreamInput {
   return {
     title: values?.title ?? '',
     body: values?.body ?? '',
     mood: values?.mood ?? null,
     symbols: values?.symbols ?? [],
-    isPrivate: values?.isPrivate ?? false,
     dreamtOn: values?.dreamtOn ?? todayLocal(),
   }
 }
@@ -98,11 +95,10 @@ export default function DreamForm({
   const [mood, setMood] = useState<DreamMood | null>(start.mood)
   const [symbols, setSymbols] = useState<string[]>(start.symbols)
   const [symbolInput, setSymbolInput] = useState('')
-  const [isPrivate, setIsPrivate] = useState(start.isPrivate)
   const [dreamtOn, setDreamtOn] = useState(start.dreamtOn)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // The picture: the one already saved, a newly picked one waiting to upload, or removed.
+  // The picture: the one already saved, a newly picked one waiting to be stored, or removed.
   const [savedImagePath] = useState(() => initialValues?.imagePath ?? null)
   const { url: savedImageUrl, reload: reloadSavedImage } = useDreamImageUrl(savedImagePath)
   const [picked, setPicked] = useState<{ blob: Blob; thumb: Blob | null; previewUrl: string } | null>(null)
@@ -110,19 +106,17 @@ export default function DreamForm({
   const [preparingImage, setPreparingImage] = useState(false)
   const [promptCopied, setPromptCopied] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
-  const userId = useAuth().user?.id ?? null
 
   // The user's past dream signs, most used first, minus the ones already on this dream. Reusing
   // the same words keeps the stats and the Dream Web from splitting one sign into several.
   const { myDreams } = useDreamPosts()
-  const suspension = useAuth().profile?.suspension ?? null
   const knownSymbols = useMemo(() => symbolsByFrequency(myDreams), [myDreams])
   const suggestions = useMemo(() => {
     const taken = new Set(symbols.map((s) => s.toLowerCase()))
     return knownSymbols.filter((symbol) => !taken.has(symbol))
   }, [knownSymbols, symbols])
 
-  const values: DreamInput = { title, body, mood, symbols, isPrivate, dreamtOn }
+  const values: DreamInput = { title, body, mood, symbols, dreamtOn }
   const valuesJson = JSON.stringify(values)
 
   // Autosave while the form differs from where it started; drop the draft once it doesn't.
@@ -138,7 +132,6 @@ export default function DreamForm({
     setBody(initial.body)
     setMood(initial.mood)
     setSymbols(initial.symbols)
-    setIsPrivate(initial.isPrivate)
     setDreamtOn(initial.dreamtOn)
     setShowDraftNotice(false)
   }
@@ -215,14 +208,14 @@ export default function DreamForm({
 
     setSubmitting(true)
     setError(null)
-    // A new picture goes up first, so the dream is saved pointing at a file that exists.
+    // A new picture is stored first, so the dream is saved pointing at a picture that exists.
     let imagePath = imageRemoved ? null : savedImagePath
     let uploaded: string | null = null
-    if (picked && userId) {
-      const result = await uploadDreamImage(userId, picked.blob, picked.thumb)
+    if (picked) {
+      const result = await saveDreamImage(picked.blob, picked.thumb)
       if (result.error) {
         setSubmitting(false)
-        setError(`The picture didn’t upload: ${result.error}`)
+        setError(`The picture couldn’t be saved: ${result.error}`)
         return
       }
       imagePath = uploaded = result.path
@@ -231,7 +224,6 @@ export default function DreamForm({
       ...values,
       title: title.trim(),
       body: body.trim(),
-      isPrivate: isPrivate || suspension !== null,
       imagePath,
     }
     const { error } = await onSubmit(submitted)
@@ -484,42 +476,10 @@ export default function DreamForm({
             {promptCopied ? '✓ Prompt copied' : '✦ Copy image prompt'}
           </button>
           <span className="text-xs text-moon-500">
-            Paste it into ChatGPT or another image generator, save the picture and add it here. A
-            shared dream shares its picture too.
+            Paste it into ChatGPT or another image generator, save the picture and add it here.
           </span>
         </div>
       </div>
-
-      {/* A suspended user can't share; whatever they save stays private (the database agrees). */}
-      {suspension && <SuspendedNotice reason={suspension.reason} />}
-      {/* The whole row is the switch, so it's one big tap target on phones. */}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={!isPrivate}
-        onClick={() => setIsPrivate(!isPrivate)}
-        disabled={suspension !== null}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-midnight-700 bg-midnight-900/40 px-3.5 py-2.5 text-left text-sm transition-colors hover:border-midnight-600 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        <span>
-          <span className="block text-moon-100">Share in the Dream Feed</span>
-          <span className={`block text-xs ${isPrivate ? 'text-amber-200' : 'text-nebula-200'}`}>
-            {isPrivate ? 'Private: only you can see this dream' : 'Visible to everyone signed in'}
-          </span>
-        </span>
-        <span
-          aria-hidden
-          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-            isPrivate ? 'bg-amber-400/30' : 'bg-nebula-500'
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
-              isPrivate ? 'left-0.5' : 'left-[22px]'
-            }`}
-          />
-        </span>
-      </button>
 
       <FormError message={error} />
 

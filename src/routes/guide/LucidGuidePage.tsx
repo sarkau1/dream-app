@@ -69,7 +69,7 @@ export default function LucidGuidePage() {
         <Link to="/habits" className={primaryButtonClass}>
           Add reality checks to your habits
         </Link>
-        <Link to="/dreams/new?from=journal" className={secondaryButtonClass}>
+        <Link to="/dreams/new" className={secondaryButtonClass}>
           Write last night&apos;s dream
         </Link>
       </div>

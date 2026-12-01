@@ -7,7 +7,6 @@ const saved: DreamInput = {
   body: 'Over the harbour.',
   mood: null,
   symbols: ['sky'],
-  isPrivate: true,
   dreamtOn: '2026-09-24',
 }
 

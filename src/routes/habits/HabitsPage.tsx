@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import EssencePop from '../../components/EssencePop'
 import { FormError } from '../../components/TextField'
-import { useAuth } from '../../context/useAuth'
 import { useHabits } from '../../context/useHabits'
 import { todayLocal } from '../../lib/dates'
 import { ESSENCE_PERFECT_DAY, isPerfectDay } from '../../lib/essence'
@@ -41,13 +40,11 @@ function withCheck(checks: HabitChecks, habitId: string, day: string, done: bool
 
 /**
  * Dusk: tick habits off on Today, see the honest numbers in the Mirror, and write in the Diary.
- * Private to the user, like their journal. Built phone-first: big rows, a tab bar at the bottom
+ * Kept on the device, like the journal. Built phone-first: big rows, a tab bar at the bottom
  * of the screen.
  */
 export default function HabitsPage() {
   useDocumentTitle('Dusk')
-  const { user } = useAuth()
-  const userId = user?.id ?? null
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const tab: Tab = tabParam === 'mirror' || tabParam === 'diary' ? tabParam : 'today'
@@ -67,25 +64,23 @@ export default function HabitsPage() {
   // Ticks show straight away and are undone if saving fails.
   const toggle = useCallback(
     async (habit: Habit, day: string) => {
-      if (!userId) return
       const done = !(checks.get(habit.id)?.has(day) ?? false)
       const next = withCheck(checks, habit.id, day, done)
       if (done && habits && isPerfectDay(habits, next, day)) setPerfectDayPops((n) => n + 1)
       setChecks((prev) => withCheck(prev, habit.id, day, done))
       setError(null)
-      const result = await setCheck(habit.id, userId, day, done)
+      const result = await setCheck(habit.id, day, done)
       if (result.error) {
         setChecks((prev) => withCheck(prev, habit.id, day, !done))
         setError(result.error)
       }
     },
-    [checks, habits, userId, setChecks, setError],
+    [checks, habits, setChecks, setError],
   )
 
   async function add(input: HabitInput) {
-    if (!userId) return { error: 'Log in to add habits.' }
     const nextOrder = Math.max(0, ...(habits ?? []).map((h) => h.sortOrder)) + 1
-    const result = await addHabit(userId, input, nextOrder, todayLocal())
+    const result = await addHabit(input, nextOrder, todayLocal())
     if (result.habit) setHabits((prev) => [...(prev ?? []), result.habit!])
     return { error: result.error }
   }
@@ -130,21 +125,21 @@ export default function HabitsPage() {
   // out of view (see currentRun), and essence already earned stays earned. A habit added today has no past to keep, so
   // only today's ticks are cleared. Reloaded afterwards so a half-failed restart shows as it is.
   async function restart() {
-    if (!userId || !habits) return { error: 'Log in to restart your habits.' }
+    if (!habits) return { error: 'Your habits are still loading. Try again in a moment.' }
     const day = todayLocal()
     const results = await Promise.all(
       habits
         .filter((h) => h.archivedOn === null)
         .map(async (h) => {
           if (h.createdOn === day) {
-            return checks.get(h.id)?.has(day) ? setCheck(h.id, userId, day, false) : { error: null }
+            return checks.get(h.id)?.has(day) ? setCheck(h.id, day, false) : { error: null }
           }
           const stopped = await setArchived(h.id, day)
           if (stopped.error) return stopped
-          return addHabit(userId, { name: h.name, emoji: h.emoji, days: h.days }, h.sortOrder, day)
+          return addHabit({ name: h.name, emoji: h.emoji, days: h.days }, h.sortOrder, day)
         }),
     )
-    const reloaded = await fetchHabits(userId)
+    const reloaded = await fetchHabits()
     setHabits(reloaded.habits)
     setChecks(reloaded.checks)
     setPerfectDayPops(0)

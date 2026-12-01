@@ -3,7 +3,7 @@ import type { Habit, HabitChecks } from '../lib/habits'
 
 // Lives apart from HabitsProvider so that file only exports a component (keeps fast refresh working).
 export interface HabitsContextValue {
-  /** Every habit, archived ones too; null while loading (or signed out). */
+  /** Every habit, archived ones too; null while loading. */
   habits: Habit[] | null
   checks: HabitChecks
   error: string | null

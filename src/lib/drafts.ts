@@ -1,13 +1,12 @@
 import type { DreamInput } from '../types/dream'
 
 // Unsaved DreamForm (and ThoughtForm) contents, kept in localStorage so a dream typed half-awake survives a closed
-// tab or a failed save. Keys are per user (see draftKey) and all drafts are cleared on sign-out,
-// since they can hold private dreams and the browser may be shared.
+// tab or a failed save. All drafts are cleared when the app's data is erased.
 const PREFIX = 'dreamapp:draft:'
 
 /**
- * What was being typed, plus the saved version of the dream it started from, so a draft left on
- * one device can be recognised as out of date after the dream was edited somewhere else.
+ * What was being typed, plus the saved version of the dream it started from, so a draft left in
+ * one tab can be recognised as out of date after the dream was edited in another.
  */
 export interface Draft<T = DreamInput> {
   values: T
@@ -15,13 +14,13 @@ export interface Draft<T = DreamInput> {
   base: T | null
 }
 
-export function draftKey(userId: string, dreamId: string | null): string {
-  return `${PREFIX}${userId}:${dreamId ?? 'new'}`
+export function draftKey(dreamId: string | null): string {
+  return `${PREFIX}local:${dreamId ?? 'new'}`
 }
 
-/** Same prefix as dream drafts, so signing out clears these too. */
-export function thoughtDraftKey(userId: string, thoughtId: string | null): string {
-  return `${PREFIX}${userId}:thought:${thoughtId ?? 'new'}`
+/** Same prefix as dream drafts, so erasing the data clears these too. */
+export function thoughtDraftKey(thoughtId: string | null): string {
+  return `${PREFIX}local:thought:${thoughtId ?? 'new'}`
 }
 
 // Every accessor is wrapped: storage can throw in private windows or when site data is blocked,

@@ -1,24 +1,18 @@
 import { useState } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import Avatar from '../components/Avatar'
+import { NavLink, useLocation } from 'react-router-dom'
 import LogoMark from '../components/Logo'
-import { useAuth } from '../context/useAuth'
 import { useHabits } from '../context/useHabits'
 import { todayLocal } from '../lib/dates'
 import { ESSENCE_PERFECT_DAY, essenceFromHabits } from '../lib/essence'
 import { currentTheme, setTheme, type Theme } from '../lib/theme'
-import { primaryButtonClass } from '../styles/ui'
 
-// Dreams (the feed), Dream Web and Progress are hidden for now; their pages still work by URL.
+// Dream Web and Progress are hidden for now; their pages still work by URL.
 // Home has no link of its own: the logo goes there.
 // Dusk is the evening side (habits and the diary), Dawn the morning side (the dream journal).
 const links = [
   { to: '/habits', label: 'Dusk' },
   { to: '/journal', label: 'Dawn' },
 ]
-
-// Only admins see it; the page and the database check too.
-const ADMIN_LINK = { to: '/admin', label: 'Admin' }
 
 const linkColors = (isActive: boolean) =>
   isActive ? 'bg-nebula-500/20 text-nebula-300' : 'text-moon-300 hover:text-moon-100'
@@ -36,9 +30,7 @@ const mobileLinkClass = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-12 items-center rounded-2xl px-4 text-base transition-colors ${linkColors(isActive)}`
 
 export default function NavBar() {
-  const { user, profile, signOut } = useAuth()
   const { habits, checks } = useHabits()
-  const navigate = useNavigate()
   const location = useLocation()
   // Remember which page the menu was opened on: following any link, including ones in the page
   // itself rather than in the menu, lands somewhere else and so closes it.
@@ -57,13 +49,7 @@ export default function NavBar() {
   // The word for the current theme is lit, the other one rests.
   const word = (name: Theme) => (theme === name ? 'text-moon-100' : 'text-moon-500')
 
-  async function handleSignOut() {
-    closeMenu()
-    await signOut()
-    navigate('/')
-  }
-
-  const essence = user && (
+  const essence = (
     <span
       title={`Dream Essence: ${ESSENCE_PERFECT_DAY} for every day you complete all your habits`}
       className="inline-flex items-center gap-1.5 rounded-full border border-aurora-400/30 bg-aurora-400/10 px-3 py-1.5 text-xs font-medium text-aurora-300"
@@ -75,47 +61,31 @@ export default function NavBar() {
     </span>
   )
 
-  const visibleLinks = profile?.isAdmin ? [...links, ADMIN_LINK] : links
-
-  const auth = user ? (
-    <>
-      <NavLink
-        to="/profile"
-        onClick={closeMenu}
-        title="Your profile"
-        className={({ isActive }) =>
-          `flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm transition-colors ${
-            isActive ? 'bg-nebula-500/20 text-nebula-300' : 'text-moon-300 hover:text-moon-100'
-          }`
-        }
+  const settings = (
+    <NavLink
+      to="/settings"
+      onClick={closeMenu}
+      className={({ isActive }) =>
+        `inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm transition-colors ${
+          isActive ? 'bg-nebula-500/20 text-nebula-300' : 'text-moon-400 hover:text-moon-100'
+        }`
+      }
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
       >
-        <Avatar userId={user.id} name={profile?.displayName ?? '?'} />
-        <span className="max-w-[10rem] truncate">{profile?.displayName ?? 'Profile'}</span>
-      </NavLink>
-      <button
-        onClick={handleSignOut}
-        className="min-h-11 rounded-full px-3 text-sm text-moon-500 transition-colors hover:text-moon-100"
-      >
-        Log out
-      </button>
-    </>
-  ) : (
-    <>
-      <NavLink
-        to="/login"
-        onClick={closeMenu}
-        className="rounded-full px-4 py-2 text-sm text-moon-300 hover:text-moon-100"
-      >
-        Log in
-      </NavLink>
-      <NavLink
-        to="/register"
-        onClick={closeMenu}
-        className={primaryButtonClass}
-      >
-        Register
-      </NavLink>
-    </>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
+      </svg>
+      Settings
+    </NavLink>
   )
 
   return (
@@ -149,7 +119,7 @@ export default function NavBar() {
           {/* Wide screens: everything in one row. */}
           <div className="hidden items-center gap-3 md:flex">
             <ul className="flex items-center gap-1 rounded-full border border-midnight-700/70 bg-midnight-900/60 p-1">
-              {visibleLinks.map((link) => (
+              {links.map((link) => (
                 <li key={link.to}>
                   <NavLink to={link.to} className={linkClass}>
                     {link.label}
@@ -158,7 +128,7 @@ export default function NavBar() {
               ))}
             </ul>
             {essence}
-            {auth}
+            {settings}
           </div>
 
           {/* Mobile: collapse into a menu. */}
@@ -179,7 +149,7 @@ export default function NavBar() {
         {menuOpen && (
           <div id="mobile-menu" className="rise-in mt-3 space-y-4 pb-2 md:hidden">
             <ul className="space-y-1">
-              {visibleLinks.map((link) => (
+              {links.map((link) => (
                 <li key={link.to}>
                   <NavLink to={link.to} onClick={closeMenu} className={mobileLinkClass}>
                     {link.label}
@@ -189,7 +159,7 @@ export default function NavBar() {
             </ul>
             <div className="flex flex-wrap items-center gap-3 border-t border-midnight-700/60 pt-4">
               {essence}
-              {auth}
+              {settings}
             </div>
           </div>
         )}
