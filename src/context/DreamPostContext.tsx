@@ -17,16 +17,22 @@ export function DreamPostProvider({ children }: { children: ReactNode }) {
     dreamsRef.current = dreams
   })
 
-  const refreshMyDreams = useCallback(async () => {
-    try {
-      const all = await getAll<DreamPost>(STORES.dreams)
-      setDreams(all.sort(byDreamtOnDesc))
-      setError(null)
-    } catch (e) {
-      setError(storageError(e))
-    }
-    setLoading(false)
-  }, [])
+  // State is only set once the read has finished, never synchronously.
+  const refreshMyDreams = useCallback(
+    () =>
+      getAll<DreamPost>(STORES.dreams).then(
+        (all) => {
+          setDreams(all.sort(byDreamtOnDesc))
+          setError(null)
+          setLoading(false)
+        },
+        (e: unknown) => {
+          setError(storageError(e))
+          setLoading(false)
+        },
+      ),
+    [],
+  )
 
   useEffect(() => {
     void refreshMyDreams()

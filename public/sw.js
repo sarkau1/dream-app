@@ -1,21 +1,36 @@
-// Dusk & Dawn service worker: makes the site installable as an app, keeps the built files on
-// the phone so it opens fast, and shows offline.html when there's no connection.
+// Dusk & Dawn service worker: makes the site installable as an app and lets it open without a
+// connection. Everything the app keeps is on the device, so offline it works fully: only the
+// one-time import from the old online version needs the network.
 //
-// Pages always come from the network first, so every deploy reaches users on their next open;
-// nothing here needs changing when the app changes. Bump VERSION only when this file's own
+// - Pages: network first, so every deploy reaches users on their next open. Each page that loads
+//   is kept as the app shell; without a connection the last shell is served, and offline.html
+//   only if there is none yet (the very first visit was interrupted).
+// - Built files (assets/, named by content hash): cache first. After each page load the worker
+//   reads the build's asset-manifest.json, downloads every file of that build (including pages
+//   not opened yet) and drops files from older builds.
+//
+// Nothing here needs changing when the app changes. Bump VERSION only when this file's own
 // logic changes: the browser installs the new worker and activate() clears the old caches.
-const VERSION = 'v2'
+const VERSION = 'v3'
 const SHELL_CACHE = `shell-${VERSION}`
 const ASSET_CACHE = `assets-${VERSION}`
-// Built files are named by content hash, so each deploy adds new ones; keep the newest few.
-const MAX_ASSETS = 80
 
 const scoped = (path) => new URL(path, self.registration.scope).href
+const APP_SHELL = scoped('./')
 const OFFLINE_URL = scoped('offline.html')
+const MANIFEST_URL = scoped('asset-manifest.json')
 const PRECACHE = [OFFLINE_URL, scoped('icon-192.png')]
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE)))
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(SHELL_CACHE)
+      await cache.addAll(PRECACHE)
+      // Best effort: a failure here mustn't stop the worker installing.
+      await cache.add(APP_SHELL).catch(() => {})
+      await syncAssets().catch(() => {})
+    })(),
+  )
   self.skipWaiting()
 })
 
@@ -34,11 +49,40 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-async function trimAssets() {
-  const cache = await caches.open(ASSET_CACHE)
-  const keys = await cache.keys()
-  // Oldest first, in the order they were added.
-  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((key) => cache.delete(key)))
+/** The files of the deployed build, as absolute URLs, from Vite's manifest. */
+async function buildFiles() {
+  const response = await fetch(MANIFEST_URL, { cache: 'no-store' })
+  if (!response.ok) throw new Error(`asset-manifest.json: ${response.status}`)
+  const manifest = await response.json()
+  const files = new Set()
+  for (const chunk of Object.values(manifest)) {
+    for (const file of [chunk.file, ...(chunk.css ?? []), ...(chunk.assets ?? [])]) {
+      if (file) files.add(scoped(file))
+    }
+  }
+  return files
+}
+
+let syncing = null
+
+/** Downloads the current build's files that aren't kept yet and drops the ones it no longer uses. */
+function syncAssets() {
+  syncing ??= (async () => {
+    try {
+      const files = await buildFiles()
+      const cache = await caches.open(ASSET_CACHE)
+      const kept = new Set((await cache.keys()).map((request) => request.url))
+      await Promise.all(
+        [...files].filter((url) => !kept.has(url)).map((url) => cache.add(url).catch(() => {})),
+      )
+      await Promise.all(
+        [...kept].filter((url) => !files.has(url)).map((url) => cache.delete(url)),
+      )
+    } finally {
+      syncing = null
+    }
+  })()
+  return syncing
 }
 
 async function cacheFirst(request) {
@@ -48,21 +92,40 @@ async function cacheFirst(request) {
   if (response.ok) {
     const cache = await caches.open(ASSET_CACHE)
     await cache.put(request, response.clone())
-    void trimAssets()
   }
   return response
+}
+
+async function page(event) {
+  try {
+    const response = await fetch(event.request)
+    // GitHub Pages answers deep links (/journal) with the app under a 404 status (see deploy.yml),
+    // so any HTML page is the app shell.
+    if (response.headers.get('content-type')?.includes('text/html') && response.status < 500) {
+      const cache = await caches.open(SHELL_CACHE)
+      event.waitUntil(
+        cache
+          .put(APP_SHELL, new Response(await response.clone().blob(), { headers: response.headers }))
+          .then(() => syncAssets())
+          .catch(() => {}),
+      )
+    }
+    return response
+  } catch {
+    return (await caches.match(APP_SHELL)) ?? (await caches.match(OFFLINE_URL)) ?? Response.error()
+  }
 }
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
   const url = new URL(request.url)
-  // Supabase and anything else off-site go straight to the network, never through a cache:
-  // dreams and logins must always be live.
+  // Anything off-site (the old online version's server, during an import) goes straight to the
+  // network, never through a cache.
   if (url.origin !== self.location.origin) return
 
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_URL)))
+    event.respondWith(page(event))
     return
   }
   if (url.href.startsWith(scoped('assets/'))) {

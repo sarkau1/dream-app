@@ -1,9 +1,13 @@
-import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import BackupButton from '../../components/BackupButton'
 import TextField, { FormError } from '../../components/TextField'
 import { useDreamPosts } from '../../context/useDreamPosts'
 import { useHabits } from '../../context/useHabits'
-import { createBackup, eraseEverything, readBackup, restoreBackup, type BackupSummary } from '../../lib/backup'
+import { checkPin, hasPin, PIN_PATTERN, removePin, setPin } from '../../lib/appLock'
+import { eraseEverything, readBackup, restoreBackup, type Backup } from '../../lib/backup'
+import { lastBackupAt, markBackedUp } from '../../lib/backupReminder'
 import { todayLocal } from '../../lib/dates'
+import { discardSafetyCopy, getSafetyCopy, type SafetyCopy } from '../../lib/safetyCopy'
 import { essenceFromHabits } from '../../lib/essence'
 import { downloadFile, dreamsToMarkdown } from '../../lib/exportDreams'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
@@ -35,38 +39,42 @@ function Done({ children }: { children: ReactNode }) {
   )
 }
 
-function BackupSection() {
-  const submit = useSubmit()
+function formatWhen(iso: string | number) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
 
-  async function handleBackup() {
-    await submit.run(async () => {
-      const text = await createBackup()
-      downloadFile(`dusk-and-dawn-backup-${todayLocal()}.json`, text, 'application/json')
-      return { error: null }
-    })
-  }
+function BackupSection() {
+  const [lastBackup, setLastBackup] = useState(lastBackupAt)
 
   return (
-    <section className={sectionClass}>
+    <section id="backup" className={sectionClass}>
       <SectionHeading title="Back up">
         Saves everything (dreams, notes, pictures, habits and the diary) to one file. Keep it
         somewhere safe, like your cloud drive or email: if this phone is lost or the browser’s data
         is cleared, the backup is the only copy.
       </SectionHeading>
-      <FormError message={submit.error} />
-      {submit.done && <Done>Backup saved. Check your downloads.</Done>}
-      <button type="button" onClick={handleBackup} disabled={submit.pending} className={primaryButtonClass}>
-        {submit.pending ? 'Preparing…' : 'Download a backup'}
-      </button>
+      <p className="text-sm text-moon-400">
+        {lastBackup === null ? 'No backup made on this device yet.' : `Last backup: ${formatWhen(lastBackup)}.`}
+      </p>
+      <BackupButton
+        label="Make a backup"
+        onBackedUp={() => {
+          markBackedUp()
+          setLastBackup(lastBackupAt())
+        }}
+      />
     </section>
   )
 }
 
-function RestoreSection() {
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function RestoreSection({ onRestored }: { onRestored: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [pending, setPending] = useState<{ file: Parameters<typeof restoreBackup>[0]; summary: BackupSummary } | null>(
-    null,
-  )
+  const [pending, setPending] = useState<Backup | null>(null)
+  const [restored, setRestored] = useState(false)
   const submit = useSubmit()
 
   async function handlePick(e: ChangeEvent<HTMLInputElement>) {
@@ -74,12 +82,13 @@ function RestoreSection() {
     e.target.value = ''
     if (!picked) return
     setPending(null)
+    setRestored(false)
     await submit.run(async () => {
       try {
-        setPending(readBackup(await picked.text()))
+        setPending(await readBackup(picked))
         return { error: null }
       } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) }
+        return { error: errorText(error) }
       }
     })
   }
@@ -88,23 +97,26 @@ function RestoreSection() {
     if (!pending) return
     const ok = await submit.run(async () => {
       try {
-        await restoreBackup(pending.file)
+        await restoreBackup(pending)
         return { error: null }
       } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) }
+        return { error: errorText(error) }
       }
     })
-    if (ok) setPending(null)
+    if (ok) {
+      setPending(null)
+      setRestored(true)
+      onRestored()
+    }
   }
 
-  const madeOn = pending?.summary.exportedAt
-    ? new Date(pending.summary.exportedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-    : 'an unknown date'
+  const madeOn = pending?.summary.exportedAt ? formatWhen(pending.summary.exportedAt) : 'an unknown date'
 
   return (
     <section className={sectionClass}>
       <SectionHeading title="Restore a backup">
-        Replaces everything on this device with what’s in a backup file.
+        Replaces everything on this device with what’s in a backup file. What’s here now is kept as a
+        safety copy first, so a restore can be undone.
       </SectionHeading>
       <input ref={inputRef} type="file" accept="application/json,.json" onChange={handlePick} className="hidden" />
       <FormError message={submit.error} />
@@ -114,6 +126,12 @@ function RestoreSection() {
             This backup is from {madeOn}, with {pending.summary.dreams} dreams, {pending.summary.habits} habits
             and {pending.summary.thoughts} diary entries. Restoring it replaces what’s on this device now.
           </p>
+          {pending.skipped > 0 && (
+            <p className="text-sm text-amber-300">
+              {pending.skipped === 1 ? '1 entry is' : `${pending.skipped} entries are`} damaged or incomplete
+              and will be left out.
+            </p>
+          )}
           <div className="flex flex-wrap gap-3">
             <button type="button" onClick={handleRestore} disabled={submit.pending} className={dangerButtonClass}>
               {submit.pending ? 'Restoring…' : 'Replace and restore'}
@@ -125,7 +143,7 @@ function RestoreSection() {
         </div>
       ) : (
         <>
-          {submit.done && <Done>Restored.</Done>}
+          {restored && <Done>Restored.</Done>}
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
@@ -135,6 +153,172 @@ function RestoreSection() {
             {submit.pending ? 'Reading…' : 'Choose a backup file…'}
           </button>
         </>
+      )}
+    </section>
+  )
+}
+
+/** Shown while a safety copy from the last restore exists: undo it, keep it as a file, or let it go. */
+function UndoRestoreSection({ copy, onChange }: { copy: SafetyCopy; onChange: () => void }) {
+  const submit = useSubmit()
+
+  async function handleUndo() {
+    if (!window.confirm('Put back what was on this device before the last restore? What’s here now is replaced.')) {
+      return
+    }
+    const ok = await submit.run(async () => {
+      try {
+        await restoreBackup(await readBackup(copy.blob), { safetyCopy: false })
+        await discardSafetyCopy()
+        return { error: null }
+      } catch (error) {
+        return { error: errorText(error) }
+      }
+    })
+    if (ok) onChange()
+  }
+
+  async function handleDiscard() {
+    const ok = await submit.run(async () => {
+      try {
+        await discardSafetyCopy()
+        return { error: null }
+      } catch (error) {
+        return { error: errorText(error) }
+      }
+    })
+    if (ok) onChange()
+  }
+
+  return (
+    <section className={`${sectionClass} border-amber-400/30`}>
+      <SectionHeading title="Undo the last restore">
+        Before restoring on {formatWhen(copy.takenAt)}, what was on this device was kept as a safety
+        copy. Put it back, save it as a backup file, or remove it to free the space.
+      </SectionHeading>
+      <FormError message={submit.error} />
+      <div className="flex flex-wrap gap-3">
+        <button type="button" onClick={handleUndo} disabled={submit.pending} className={primaryButtonClass}>
+          {submit.pending ? 'Working…' : 'Undo restore'}
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadFile(`dusk-and-dawn-safety-copy-${todayLocal()}.json`, copy.blob, 'application/json')}
+          disabled={submit.pending}
+          className={secondaryButtonClass}
+        >
+          Download it
+        </button>
+        <button type="button" onClick={handleDiscard} disabled={submit.pending} className={dangerOutlineButtonClass}>
+          Remove it
+        </button>
+      </div>
+    </section>
+  )
+}
+
+type PinMode = null | 'set' | 'change' | 'off'
+
+function PinSection() {
+  const [locked, setLocked] = useState(hasPin)
+  const [mode, setMode] = useState<PinMode>(null)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [message, setMessage] = useState<string | null>(null)
+  const submit = useSubmit()
+
+  function open(newMode: PinMode) {
+    setMode(newMode)
+    setCurrent('')
+    setNext('')
+    setRepeat('')
+    setMessage(null)
+    submit.reset()
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (mode !== 'off') {
+      if (!PIN_PATTERN.test(next)) return submit.fail('Use 4 to 8 digits.')
+      if (next !== repeat) return submit.fail('The two PINs don’t match.')
+    }
+    const ok = await submit.run(async () => {
+      try {
+        if (mode !== 'set' && !(await checkPin(current))) return { error: 'Your current PIN isn’t right.' }
+        if (mode === 'off') removePin()
+        else await setPin(next)
+        return { error: null }
+      } catch (error) {
+        return { error: errorText(error) }
+      }
+    })
+    if (!ok) return
+    setLocked(hasPin())
+    setMessage(
+      mode === 'off'
+        ? 'The PIN is off.'
+        : mode === 'set'
+          ? 'PIN set. The app asks for it when it opens and after a minute away.'
+          : 'PIN changed.',
+    )
+    setMode(null)
+  }
+
+  const pinField = (id: string, label: string, value: string, onChange: (value: string) => void) => (
+    <TextField
+      id={id}
+      label={label}
+      type="password"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      autoComplete="off"
+      maxLength={8}
+      value={value}
+      onChange={(v) => onChange(v.replace(/\D/g, ''))}
+    />
+  )
+
+  return (
+    <section className={sectionClass}>
+      <SectionHeading title="Lock with a PIN">
+        Asks for a PIN when the app opens and after a minute in the background, so the journal stays
+        private if someone picks up your phone. It doesn’t encrypt anything. A forgotten PIN can’t be
+        recovered: the only way back in is erasing this device’s data, so keep a backup.
+      </SectionHeading>
+      {message && <Done>{message}</Done>}
+      {mode ? (
+        <form onSubmit={handleSubmit} className="max-w-xs space-y-3">
+          {mode !== 'set' && pinField('pin-current', 'Current PIN', current, setCurrent)}
+          {mode !== 'off' && pinField('pin-new', mode === 'set' ? 'PIN (4 to 8 digits)' : 'New PIN', next, setNext)}
+          {mode !== 'off' && pinField('pin-repeat', 'Type it again', repeat, setRepeat)}
+          <FormError message={submit.error} />
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="submit"
+              disabled={submit.pending}
+              className={mode === 'off' ? dangerButtonClass : primaryButtonClass}
+            >
+              {mode === 'off' ? 'Turn off' : mode === 'set' ? 'Set PIN' : 'Change PIN'}
+            </button>
+            <button type="button" onClick={() => open(null)} className={secondaryButtonClass}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : locked ? (
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={() => open('change')} className={secondaryButtonClass}>
+            Change PIN…
+          </button>
+          <button type="button" onClick={() => open('off')} className={dangerOutlineButtonClass}>
+            Turn off…
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => open('set')} className={secondaryButtonClass}>
+          Set a PIN…
+        </button>
       )}
     </section>
   )
@@ -339,6 +523,15 @@ export default function SettingsPage() {
   const { myDreams, loadingMyDreams } = useDreamPosts()
   const { habits, checks } = useHabits()
 
+  // The safety copy from the last restore, if there is one.
+  const [safetyCopy, setSafetyCopy] = useState<SafetyCopy | null>(null)
+  const loadSafetyCopy = useCallback(() => {
+    getSafetyCopy()
+      .then((copy) => setSafetyCopy(copy ?? null))
+      .catch(() => setSafetyCopy(null))
+  }, [])
+  useEffect(loadSafetyCopy, [loadSafetyCopy])
+
   const stillLoading = loadingMyDreams && myDreams.length === 0
   const stats = [
     { label: 'Dreams', value: myDreams.length },
@@ -366,8 +559,10 @@ export default function SettingsPage() {
       </dl>
 
       <BackupSection />
-      <RestoreSection />
+      <RestoreSection onRestored={loadSafetyCopy} />
+      {safetyCopy && <UndoRestoreSection copy={safetyCopy} onChange={loadSafetyCopy} />}
       {canImport && <ImportSection />}
+      <PinSection />
       <MarkdownSection />
       <EraseSection dreamCount={myDreams.length} />
     </div>

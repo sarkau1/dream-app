@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/index.css'
 import App from './App.tsx'
+import AppLock from './components/AppLock'
 import { listenForInstallPrompt } from './lib/installApp'
 
 listenForInstallPrompt()
@@ -30,6 +31,8 @@ window.addEventListener('vite:preloadError', (event) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <AppLock>
+      <App />
+    </AppLock>
   </StrictMode>,
 )

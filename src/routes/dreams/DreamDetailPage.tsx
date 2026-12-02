@@ -18,7 +18,9 @@ export default function DreamDetailPage() {
   const navigate = useNavigate()
 
   const [dream, setDream] = useState<DreamPost | null>(null)
-  const [loading, setLoading] = useState(true)
+  // The id the shown dream was loaded for: still loading while it isn't the one in the address.
+  const [loadedId, setLoadedId] = useState<string | null>(null)
+  const loading = loadedId !== id
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -28,12 +30,11 @@ export default function DreamDetailPage() {
     if (!id) return
     // Ignore the answer if the user has already moved on to another dream.
     let cancelled = false
-    setLoading(true)
     getDream(id).then(({ dream, error }) => {
       if (cancelled) return
       setDream(dream)
       setError(error)
-      setLoading(false)
+      setLoadedId(id)
     })
     return () => {
       cancelled = true

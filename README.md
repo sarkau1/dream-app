@@ -25,8 +25,21 @@ Because everything is on the device, **Settings** (`/settings`) is where it's lo
 
 - **Back up** saves everything (dreams, notes, pictures, habits, diary) to one JSON file. Keep it
   somewhere safe: clearing the browser's data or losing the phone loses whatever isn't backed up.
+  Where the browser can, **Share…** sends it straight to a cloud drive, email or chat. The home
+  page reminds you when the last backup is a week old (or after 3 days of writing with none);
+  **Later** hides the reminder for 3 days (`src/lib/backupReminder.ts`).
+- Backup files (`src/lib/backup.ts`) are one JSON document laid out one record per line
+  (version 2), so they're written and read a line at a time instead of holding every picture in
+  one string. Version 1 files can still be restored.
 - **Restore a backup** replaces what's on the device with a backup file, on this phone or a new
-  one.
+  one. Each record is checked first (`src/lib/backupRecords.ts`): damaged or incomplete ones are
+  left out and counted. What was on the device is kept as a safety copy
+  (`src/lib/safetyCopy.ts`, its own IndexedDB database), so **Undo the last restore** can put it
+  back.
+- **Lock with a PIN** asks for a 4 to 8 digit PIN when the app opens and after a minute in the
+  background (`src/lib/appLock.ts`, `src/components/AppLock.tsx`). Only a salted PBKDF2 hash is
+  kept, and repeated wrong PINs make you wait. It hides the journal but doesn't encrypt it. A
+  forgotten PIN can't be recovered: **Forgot your PIN?** erases the device's data.
 - **Bring over your old account** signs in to the old online (Supabase) version once and copies
   that account's data onto the device. Ids are kept, so running it again doesn't duplicate
   anything. It only shows when `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set at build
@@ -45,9 +58,11 @@ app**, and on iPhone use Share → Add to Home Screen. It then opens full screen
 Data belongs to the browser it was written in, so install it in the browser you'll keep using.
 
 - `public/manifest.webmanifest`: name, colours, icons and home-screen shortcuts.
-- `public/sw.js`: the service worker. Pages always load from the network, so each deploy
-  reaches users on their next open; built files are cached so the app opens fast, and
-  `public/offline.html` is shown without a connection.
+- `public/sw.js`: the service worker. Pages load from the network first, so each deploy
+  reaches users on their next open, and the last page is kept so the app opens without a
+  connection too. It reads the build's `asset-manifest.json` (written by Vite, see
+  `vite.config.ts`) and keeps every built file, so pages never opened before work offline.
+  `public/offline.html` is only shown if the app was never fully loaded.
   Bump `VERSION` in it only when the worker's own logic changes.
 - `public/icon.svg` is the source of the icons; the PNGs were rendered from it at 512, 192 and
   180 (Apple) pixels. Re-render them if it changes.

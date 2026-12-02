@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import BackupButton from '../components/BackupButton'
+import { useBackupReminder } from '../lib/backupReminder'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
+import { cardClass, secondaryButtonClass } from '../styles/ui'
 
 type Side = 'wake' | 'sleep'
 
@@ -78,6 +81,43 @@ function HeadLabel({ side, top, onHover }: { side: Side; top: string; onHover: (
   )
 }
 
+// Everything is on this device only, so an old (or missing) backup is worth a gentle nudge.
+function BackupReminder() {
+  const { due, daysSinceBackup: days, snooze, backedUp } = useBackupReminder()
+  const [justBackedUp, setJustBackedUp] = useState(false)
+  if (!due && !justBackedUp) return null
+  return (
+    <section className={`mx-auto max-w-2xl space-y-3 p-5 ${cardClass} border-amber-400/30`}>
+      <div>
+        <h2 className="font-medium text-moon-100">
+          {justBackedUp
+            ? 'Backed up'
+            : days === null
+              ? 'Your journal hasn’t been backed up yet'
+              : `Your last backup was ${days} days ago`}
+        </h2>
+        <p className="mt-1 text-sm text-moon-400">
+          Everything you write is kept only on this phone. A backup is the copy that survives losing it
+          or clearing the browser.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-start gap-3">
+        <BackupButton
+          onBackedUp={() => {
+            setJustBackedUp(true)
+            backedUp()
+          }}
+        />
+        {!justBackedUp && (
+          <button type="button" onClick={snooze} className={secondaryButtonClass}>
+            Later
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export default function Home() {
   useDocumentTitle(null)
   const navigate = useNavigate()
@@ -98,6 +138,7 @@ export default function Home() {
 
   return (
     <div className="space-y-16">
+      <BackupReminder />
       <section className="mx-auto max-w-2xl text-center">
         <h1 className="font-serif text-5xl text-moon-100 sm:text-6xl">
           Live your{' '}
