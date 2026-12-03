@@ -1,7 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import HabitEditSheet from '../../components/habits/HabitEditSheet'
 import HabitForm from '../../components/habits/HabitForm'
-import HabitIdeas from '../../components/habits/HabitIdeas'
 import ReorderList from '../../components/habits/ReorderList'
 import ProgressRing from '../../components/habits/ProgressRing'
 import { addDays, formatDreamDate } from '../../lib/dates'
@@ -192,24 +191,13 @@ export default function TodayTab({
             honestly, how you’re really doing.
           </p>
         </div>
-        <div className="space-y-3">
-          <p className="text-sm text-moon-400">Pick as many as you like:</p>
-          <HabitIdeas
-            taken={[]}
-            onAdd={async (input) => {
-              const result = await onAdd(input)
-              // Keep the ideas open on the next screen, so picking several is easy.
-              if (!result.error) setAdding(true)
-              return result
-            }}
-          />
-        </div>
         <div className="space-y-2">
-          <p className="text-sm text-moon-400">Or make your own:</p>
+          <p className="text-sm text-moon-400">Add your first habit:</p>
           <HabitForm
             submitLabel="Add habit"
             onSubmit={async (input) => {
               const result = await onAdd(input)
+              // Keep the form open on the next screen, so adding several is easy.
               if (!result.error) setAdding(true)
               return result
             }}
@@ -366,11 +354,7 @@ export default function TodayTab({
               Done
             </button>
           </div>
-          <HabitIdeas taken={active.map((habit) => habit.name)} onAdd={onAdd} />
-          <div className="space-y-2 border-t border-midnight-700/60 pt-4">
-            <p className="text-sm text-moon-400">Or make your own:</p>
-            <HabitForm submitLabel="Add habit" onSubmit={onAdd} />
-          </div>
+          <HabitForm submitLabel="Add habit" onSubmit={onAdd} />
         </section>
       ) : (
         <button
