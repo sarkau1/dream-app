@@ -3,7 +3,7 @@
 export const THOUGHT_KINDS = ['Thought', 'Reading', 'Idea', 'Reflection'] as const
 export type ThoughtKind = (typeof THOUGHT_KINDS)[number]
 
-// Mirrors the check constraints on public.thoughts in supabase/schema.sql; change both together.
+// Length limits for diary entries.
 export const MAX_THOUGHT_TITLE_LENGTH = 200
 export const MAX_THOUGHT_BODY_LENGTH = 20000
 export const MAX_THOUGHT_TAGS = 30

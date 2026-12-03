@@ -324,93 +324,6 @@ function PinSection() {
   )
 }
 
-function ImportSection() {
-  const [open, setOpen] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [progress, setProgress] = useState<string | null>(null)
-  const [result, setResult] = useState<string | null>(null)
-  const submit = useSubmit()
-
-  async function handleImport(e: FormEvent) {
-    e.preventDefault()
-    setResult(null)
-    await submit.run(async () => {
-      try {
-        // Loaded only now: the online client isn't needed anywhere else.
-        const { importFromCloud } = await import('../../lib/cloudImport')
-        const r = await importFromCloud(email.trim(), password, setProgress)
-        setPassword('')
-        setOpen(false)
-        setResult(
-          `Brought over ${r.dreams} dreams, ${r.habits} habits, ${r.thoughts} diary entries and ${r.pictures} pictures.` +
-            (r.missingPictures > 0 ? ` ${r.missingPictures} pictures couldn’t be downloaded.` : ''),
-        )
-        return { error: null }
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) }
-      } finally {
-        setProgress(null)
-      }
-    })
-  }
-
-  return (
-    <section className={sectionClass}>
-      <SectionHeading title="Bring over your old account">
-        Used the online version of Dusk &amp; Dawn? Sign in once to copy your dreams, notes, pictures,
-        habits and diary onto this device. Your email and password are only used for this and aren’t
-        saved. Running it again won’t make duplicates.
-      </SectionHeading>
-      {result && <Done>{result}</Done>}
-      {open ? (
-        <form onSubmit={handleImport} className="space-y-3">
-          <TextField
-            id="import-email"
-            label="Email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={setEmail}
-          />
-          <TextField
-            id="import-password"
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={setPassword}
-          />
-          <FormError message={submit.error} />
-          {progress && <p className="text-sm text-moon-400">{progress}</p>}
-          <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={submit.pending} className={primaryButtonClass}>
-              {submit.pending ? 'Copying…' : 'Copy to this device'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false)
-                submit.reset()
-              }}
-              disabled={submit.pending}
-              className={secondaryButtonClass}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setOpen(true)} className={secondaryButtonClass}>
-          Sign in to import…
-        </button>
-      )}
-    </section>
-  )
-}
-
 function MarkdownSection() {
   const { exportMyDreams } = useDreamPosts()
   const submit = useSubmit()
@@ -515,8 +428,6 @@ function EraseSection({ dreamCount }: { dreamCount: number }) {
   )
 }
 
-// The import needs the old online database's address, which is only set where it existed.
-const canImport = Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 export default function SettingsPage() {
   useDocumentTitle('Settings')
@@ -561,10 +472,14 @@ export default function SettingsPage() {
       <BackupSection />
       <RestoreSection onRestored={loadSafetyCopy} />
       {safetyCopy && <UndoRestoreSection copy={safetyCopy} onChange={loadSafetyCopy} />}
-      {canImport && <ImportSection />}
       <PinSection />
       <MarkdownSection />
       <EraseSection dreamCount={myDreams.length} />
+      <p className="text-center text-sm text-moon-500">
+        <a href={`${import.meta.env.BASE_URL}privacy.html`} className="underline hover:text-moon-300">
+          Privacy policy
+        </a>
+      </p>
     </div>
   )
 }

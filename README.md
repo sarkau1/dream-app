@@ -16,8 +16,7 @@ connect.
 1. `npm install`
 2. `npm run dev`
 
-No configuration is needed. The optional `.env` values (see below) only switch on the one-time
-import from the old online version.
+No configuration is needed.
 
 ## Your data
 
@@ -40,12 +39,6 @@ Because everything is on the device, **Settings** (`/settings`) is where it's lo
   background (`src/lib/appLock.ts`, `src/components/AppLock.tsx`). Only a salted PBKDF2 hash is
   kept, and repeated wrong PINs make you wait. It hides the journal but doesn't encrypt it. A
   forgotten PIN can't be recovered: **Forgot your PIN?** erases the device's data.
-- **Bring over your old account** signs in to the old online (Supabase) version once and copies
-  that account's data onto the device. Ids are kept, so running it again doesn't duplicate
-  anything. It only shows when `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set at build
-  time (`.env` locally, repository secrets for the deployed site); the code lives in
-  `src/lib/cloudImport.ts` and is only downloaded when used. `supabase/schema.sql` documents that
-  old database.
 - **Download your journal** as readable Markdown, and **Erase everything**.
 
 The app asks the browser to keep its storage persistent so it isn't cleared when the device runs
@@ -104,10 +97,8 @@ voice typing and autosaved drafts.
 ## Deployment
 
 Pushing to `main` runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which
-builds the app and publishes it to GitHub Pages. The repository secrets `VITE_SUPABASE_URL` and
-`VITE_SUPABASE_ANON_KEY` are optional now: they only enable the import from the old online
-version. GitHub Pages itself needs to be enabled once under Settings -> Pages -> Source ->
-GitHub Actions.
+builds the app and publishes it to GitHub Pages. GitHub Pages itself needs to be enabled once
+under Settings -> Pages -> Source -> GitHub Actions.
 
 Every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (lint + test + build)
 so changes get checked before merging.

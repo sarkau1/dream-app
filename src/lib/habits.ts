@@ -4,7 +4,7 @@ import { addDays, weekdayIndex } from './dates'
 // (what, which weekdays, since when) and the days each was ticked. Days are calendar days
 // ("YYYY-MM-DD", see lib/dates); weekdays run Monday = 0 .. Sunday = 6, like the database.
 
-/** Mirrors habits_name_length in supabase/schema.sql. */
+/** The longest habit name allowed. */
 export const MAX_HABIT_NAME_LENGTH = 80
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
 
