@@ -9,6 +9,8 @@ import {
   type DictationLanguage,
   type Recognition,
 } from '../lib/dictation'
+import { isNativeApp } from '../lib/native'
+import { NativeRecognition } from '../lib/nativeDictation'
 import { fieldClass } from '../styles/ui'
 
 /**
@@ -35,7 +37,7 @@ export default function DictationButton({
   onListeningChange?: (listening: boolean) => void
   ref?: Ref<DictationHandle>
 }) {
-  const [Recognizer] = useState(getRecognition)
+  const [Recognizer] = useState(() => (isNativeApp ? NativeRecognition : getRecognition()))
   const [language, setLanguage] = useState<DictationLanguage>(loadDictationLanguage)
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
@@ -167,8 +169,9 @@ export default function DictationButton({
         {error && <p className="text-rose-400">{error}</p>}
         {listening && (
           <p className="mt-1 text-moon-500">
-            Your browser turns speech into text; Chrome and Edge send the audio to their speech
-            service to do it.
+            {isNativeApp
+              ? 'Your phone’s speech service (usually Google’s) turns speech into text.'
+              : 'Your browser turns speech into text; Chrome and Edge send the audio to their speech service to do it.'}
           </p>
         )}
       </div>

@@ -109,7 +109,9 @@ export function dictationErrorMessage(code: string, languageLabel: string): stri
       return 'Didn’t hear anything. Tap the mic and try again.'
     case 'not-allowed':
     case 'service-not-allowed':
-      return 'Microphone access is blocked. Allow it for this site in your browser settings.'
+      return 'Microphone access is blocked. Allow it in your browser or phone settings.'
+    case 'not-available':
+      return 'This phone has no speech recognition service. Install or turn on Google’s.'
     case 'audio-capture':
       return 'No microphone was found.'
     case 'network':

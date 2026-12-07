@@ -63,6 +63,33 @@ Data belongs to the browser it was written in, so install it in the browser you'
 The service worker is only registered in production builds, so try installing on the deployed
 site or with `npm run build && npm run preview`.
 
+## Android app
+
+The Android app (for Google Play) packs the built site inside the app with
+[Capacitor](https://capacitorjs.com), so it needs no server or domain: everything, the journal
+included, lives in the app's own private storage, and uninstalling deletes it.
+
+- `capacitor.config.ts`: the app id (`io.github.sarkau1.duskanddawn`, permanent once on Play),
+  name and system bars. `android/` is the generated Android project; `npm run android:sync`
+  rebuilds the site and copies it in.
+- `src/lib/native.ts`: what differs inside the app. No service worker or install prompt,
+  Android's back button goes back a page, the status bar icons follow the theme, and files
+  (backups, the Markdown journal) go to the share sheet, which includes saving to Files.
+- `src/lib/nativeDictation.ts`: voice typing through the phone's own speech recognition, since
+  the app's web view has no Web Speech API.
+- Icons and splash come from `public/icon.svg`: `npm run android:assets` re-renders them.
+- The app turns off Android's automatic cloud backup (`allowBackup="false"`), so nothing leaves
+  the phone unless the person backs up themselves.
+
+**Building**: [`.github/workflows/android.yml`](.github/workflows/android.yml) runs on every push
+to `main` (or by hand from the Actions tab). Each run's **Artifacts** has a debug APK to install
+on a phone for testing. With these repository secrets set (Settings → Secrets and variables →
+Actions) it also builds the signed release, an `.aab` for Google Play and an `.apk`:
+`ANDROID_KEYSTORE_BASE64` (the upload key file, base64), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_PASSWORD` and `ANDROID_KEY_ALIAS`. The upload key itself is never in the repo; keep
+it and its password backed up. With Play App Signing, a lost upload key can be reset through
+Play support.
+
 ## Habits
 
 `/habits` is a habit tracker. **Today** lists the day's habits to tick off, around a progress

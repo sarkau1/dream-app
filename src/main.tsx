@@ -4,12 +4,21 @@ import './styles/index.css'
 import App from './App.tsx'
 import AppLock from './components/AppLock'
 import { listenForInstallPrompt } from './lib/installApp'
+import { handleBackButton, isNativeApp, matchSystemBars } from './lib/native'
+import { currentTheme } from './lib/theme'
 
-listenForInstallPrompt()
+if (isNativeApp) {
+  // The Android app already has everything on the device and is installed: no service worker or
+  // install prompt, but Android's back button and status bar need handling.
+  void handleBackButton()
+  void matchSystemBars(currentTheme())
+} else {
+  listenForInstallPrompt()
+}
 
 // The service worker (public/sw.js) makes the site installable and shows an offline page. Only
 // in production builds: in development it would get in the way of hot reloading.
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+if (!isNativeApp && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`)
   })

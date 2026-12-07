@@ -202,7 +202,11 @@ function UndoRestoreSection({ copy, onChange }: { copy: SafetyCopy; onChange: ()
         </button>
         <button
           type="button"
-          onClick={() => downloadFile(`dusk-and-dawn-safety-copy-${todayLocal()}.json`, copy.blob, 'application/json')}
+          onClick={() =>
+            submit.run(async () => ({
+              error: await downloadFile(`dusk-and-dawn-safety-copy-${todayLocal()}.json`, copy.blob, 'application/json'),
+            }))
+          }
           disabled={submit.pending}
           className={secondaryButtonClass}
         >
@@ -332,8 +336,7 @@ function MarkdownSection() {
       const { dreams, error } = await exportMyDreams()
       if (error) return { error }
       const today = todayLocal()
-      downloadFile(`dream-journal-${today}.md`, dreamsToMarkdown(dreams, today), 'text/markdown')
-      return { error: null }
+      return { error: await downloadFile(`dream-journal-${today}.md`, dreamsToMarkdown(dreams, today), 'text/markdown') }
     })
   }
 

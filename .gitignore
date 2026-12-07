@@ -27,3 +27,7 @@ dist-ssr
 # Local environment
 .env
 .env.local
+
+# Android signing keys: never commit them
+*.jks
+*.keystore

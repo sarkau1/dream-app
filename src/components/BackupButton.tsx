@@ -3,6 +3,7 @@ import { createBackup } from '../lib/backup'
 import { todayLocal } from '../lib/dates'
 import { downloadFile } from '../lib/exportDreams'
 import { storageError } from '../lib/localDb'
+import { isNativeApp, isShareCancelled, shareFile } from '../lib/native'
 import { primaryButtonClass, secondaryButtonClass } from '../styles/ui'
 import { FormError } from './TextField'
 
@@ -11,7 +12,8 @@ import { FormError } from './TextField'
 // long wait wouldn't have, so the file is ready before the choice is offered.
 //
 // On phones "Share" opens the share sheet, so the file goes straight to Google Drive, iCloud,
-// email or a chat instead of getting lost in Downloads.
+// email or a chat instead of getting lost in Downloads. In the Android app, where downloads
+// don't work, the share sheet is the only way, and it includes saving to Files.
 
 type State =
   | { step: 'idle' }
@@ -20,6 +22,7 @@ type State =
   | { step: 'done'; how: 'shared' | 'downloaded' }
 
 function canShare(file: File): boolean {
+  if (isNativeApp) return true
   try {
     return typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] }) === true
   } catch {
@@ -54,18 +57,24 @@ export default function BackupButton({
   async function share(file: File) {
     setError(null)
     try {
-      await navigator.share({ files: [file], title: 'Dusk & Dawn backup' })
+      if (isNativeApp) await shareFile(file.name, file, 'Dusk & Dawn backup')
+      else await navigator.share({ files: [file], title: 'Dusk & Dawn backup' })
       setState({ step: 'done', how: 'shared' })
       onBackedUp()
     } catch (e) {
       // Closing the share sheet isn't a problem; anything else is worth saying.
       if (e instanceof DOMException && e.name === 'AbortError') return
-      setError('Sharing didn’t work here. Use Download instead.')
+      if (isNativeApp && isShareCancelled(e)) return
+      setError(isNativeApp ? 'Couldn’t save the backup. Try again.' : 'Sharing didn’t work here. Use Download instead.')
     }
   }
 
-  function download(file: File) {
-    downloadFile(file.name, file, file.type)
+  async function download(file: File) {
+    const failed = await downloadFile(file.name, file, file.type)
+    if (failed) {
+      setError(failed)
+      return
+    }
     setState({ step: 'done', how: 'downloaded' })
     onBackedUp()
   }
@@ -76,22 +85,28 @@ export default function BackupButton({
       <div className="space-y-3">
         <p className="text-sm text-moon-300">
           Your backup is ready ({Math.max(1, Math.round(state.file.size / 1024)).toLocaleString()} KB).
-          {shareable ? ' Share it to your cloud drive or email, or save it on this device.' : ''}
+          {isNativeApp
+            ? ' Save it to Files or your cloud drive, or send it by email.'
+            : shareable
+              ? ' Share it to your cloud drive or email, or save it on this device.'
+              : ''}
         </p>
         <FormError message={error} />
         <div className="flex flex-wrap gap-3">
           {shareable && (
             <button type="button" onClick={() => share(state.file)} className={primaryButtonClass}>
-              Share…
+              {isNativeApp ? 'Save or share…' : 'Share…'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => download(state.file)}
-            className={shareable ? secondaryButtonClass : primaryButtonClass}
-          >
-            Download
-          </button>
+          {!isNativeApp && (
+            <button
+              type="button"
+              onClick={() => download(state.file)}
+              className={shareable ? secondaryButtonClass : primaryButtonClass}
+            >
+              Download
+            </button>
+          )}
         </div>
       </div>
     )

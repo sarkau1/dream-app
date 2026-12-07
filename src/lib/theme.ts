@@ -3,6 +3,8 @@
 // on a device set to light mode, so the site never glares at night. index.html applies it
 // before the first paint, so there's no flash of the wrong theme.
 
+import { matchSystemBars } from './native'
+
 export type Theme = 'dusk' | 'dawn'
 
 // v2: choices saved while the default still followed the device were dropped, so everyone
@@ -19,6 +21,7 @@ export function currentTheme(): Theme {
 export function setTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR_COLORS[theme])
+  void matchSystemBars(theme)
   try {
     localStorage.setItem(THEME_KEY, theme)
   } catch {
