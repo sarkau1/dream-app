@@ -180,12 +180,31 @@ export async function attempt(action: () => Promise<unknown>): Promise<{ error: 
   }
 }
 
-/** Tells the app's providers that the stored data was replaced wholesale (restore, import, erase). */
+/**
+ * Tells the app's providers that the stored data was replaced wholesale (restore, import, erase):
+ * in this window through a window event, and in the app's other tabs and windows through a
+ * BroadcastChannel, so none of them keeps (and later saves back) data that's gone. One channel
+ * per window: a BroadcastChannel never hears its own messages, so this window isn't told twice.
+ */
 const CHANNEL = 'dusk-and-dawn-data'
+let channel: BroadcastChannel | null | undefined
+function sharedChannel(): BroadcastChannel | null {
+  if (channel === undefined) {
+    channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL) : null
+    if (channel) channel.onmessage = () => window.dispatchEvent(new Event(CHANNEL))
+  }
+  return channel
+}
 export function announceDataReplaced() {
   window.dispatchEvent(new Event(CHANNEL))
+  try {
+    sharedChannel()?.postMessage('replaced')
+  } catch {
+    // Channel closed or unavailable: only this window is told.
+  }
 }
 export function onDataReplaced(listener: () => void) {
+  sharedChannel()
   window.addEventListener(CHANNEL, listener)
   return () => window.removeEventListener(CHANNEL, listener)
 }

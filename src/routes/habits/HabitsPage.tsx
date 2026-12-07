@@ -10,6 +10,7 @@ import {
   addHabit,
   deleteHabit,
   fetchHabits,
+  markReplaced,
   saveOrder,
   setArchived,
   setCheck,
@@ -17,6 +18,7 @@ import {
   type HabitInput,
 } from '../../lib/habitsApi'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
+import { useToday } from '../../lib/useToday'
 import DiaryTab from './DiaryTab'
 import MirrorTab from './MirrorTab'
 import TodayTab from './TodayTab'
@@ -52,10 +54,10 @@ export default function HabitsPage() {
   const { habits, checks, error, setHabits, setChecks, setError } = useHabits()
   // The Essence the last tick earned; `key` is bumped on each tick to replay the pop.
   const [essencePop, setEssencePop] = useState<{ key: number; amount: number } | null>(null)
-  // Read when rendering, so the page moves to the new day if it stays open past midnight.
-  const today = todayLocal()
-  // After a restart, the habits it stopped are left out of Today and the Mirror. They still
-  // count for Dream Essence, which works from every habit.
+  // Moves on at midnight and when the app comes back, so ticks land on the right day.
+  const today = useToday()
+  // Habits replaced by a fresh copy (a restart or "Start again") are left out of Today and the
+  // Mirror. They still count for Dream Essence, which works from every habit.
   const shown = useMemo(() => (habits ? currentRun(habits) : null), [habits])
 
   const chooseTab = (value: Tab) =>
@@ -90,12 +92,9 @@ export default function HabitsPage() {
 
   async function edit(habit: Habit, input: HabitInput) {
     const result = await updateHabit(habit.id, input)
-    if (!result.error) {
-      setHabits((prev) =>
-        (prev ?? []).map((h) => (h.id === habit.id ? { ...h, ...input, name: input.name.trim() } : h)),
-      )
-    }
-    return result
+    const saved = result.habit
+    if (saved) setHabits((prev) => (prev ?? []).map((h) => (h.id === saved.id ? saved : h)))
+    return { error: result.error }
   }
 
   async function archive(habit: Habit) {
@@ -108,8 +107,17 @@ export default function HabitsPage() {
   }
 
   // Starting a stopped habit again makes a fresh one: un-stopping the old one would count every
-  // day in between as missed, and its record should stay as it was.
-  const restore = (habit: Habit) => add({ name: habit.name, emoji: habit.emoji, days: habit.days })
+  // day in between as missed, and its record should stay as it was. The old one is marked as
+  // replaced, so the two don't both show.
+  async function restore(habit: Habit) {
+    const result = await add({ name: habit.name, emoji: habit.emoji, days: habit.days })
+    if (result.error) return result
+    const replaced = await markReplaced(habit.id)
+    if (!replaced.error) {
+      setHabits((prev) => (prev ?? []).map((h) => (h.id === habit.id ? { ...h, replaced: true } : h)))
+    }
+    return replaced
+  }
 
   // Shown in the new order straight away; put back if saving fails.
   async function reorder(ids: string[]) {
@@ -137,7 +145,7 @@ export default function HabitsPage() {
           if (h.createdOn === day) {
             return checks.get(h.id)?.has(day) ? setCheck(h.id, day, false) : { error: null }
           }
-          const stopped = await setArchived(h.id, day)
+          const stopped = await setArchived(h.id, day, true)
           if (stopped.error) return stopped
           return addHabit({ name: h.name, emoji: h.emoji, days: h.days }, h.sortOrder, day)
         }),

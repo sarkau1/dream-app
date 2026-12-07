@@ -69,3 +69,29 @@ export function clearAllDrafts() {
 export function draftIsOutdated<T>(draft: Draft<T>, saved: T): boolean {
   return draft.base !== null && JSON.stringify(draft.base) !== JSON.stringify(saved)
 }
+
+/** Every draft, as stored (key → raw text), so a restore can keep them with its safety copy. */
+export function allDrafts(): Record<string, string> {
+  const drafts: Record<string, string> = {}
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(PREFIX)) continue
+      const raw = localStorage.getItem(key)
+      if (raw !== null) drafts[key] = raw
+    }
+  } catch {
+    // Storage blocked: there are no drafts to keep.
+  }
+  return drafts
+}
+
+/** Puts back drafts taken by allDrafts (only keys that are drafts). */
+export function restoreDrafts(drafts: Record<string, string>) {
+  try {
+    for (const [key, raw] of Object.entries(drafts)) {
+      if (key.startsWith(PREFIX) && typeof raw === 'string') localStorage.setItem(key, raw)
+    }
+  } catch {
+    // Quota exceeded or storage blocked: nothing useful to do.
+  }
+}

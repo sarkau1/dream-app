@@ -1,13 +1,27 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createBackup, readBackup, restoreBackup } from './backup'
+import { createBackup, eraseEverything, lines, readBackup, restoreBackup, undoRestore } from './backup'
+import { lastBackupAt } from './backupReminder'
+import { draftKey, loadDraft, saveDraft } from './drafts'
 import { blobToDataUrl, checkRecord, dataUrlToBlob } from './backupRecords'
 import type { StoredImage } from './dreamImages'
-import { dumpAll, eraseAll, getAll, loadAll, STORES } from './localDb'
-import { discardSafetyCopy, getSafetyCopy } from './safetyCopy'
+import { announceDataReplaced, dumpAll, eraseAll, getAll, loadAll, onDataReplaced, STORES } from './localDb'
+import { discardSafetyCopy, getSafetyCopy, saveSafetyCopy } from './safetyCopy'
 
 // Restores tell the app's providers through a window event; Vitest runs in Node, without one.
 vi.stubGlobal('window', new EventTarget())
+// Drafts and the backup reminder use localStorage, which Node lacks: a small in-memory one. As in
+// a browser, saved items are its own properties, so Object.keys(localStorage) lists them.
+const storage: Record<string, string> = {}
+for (const [name, value] of Object.entries({
+  getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
+  setItem: (key: string, value: string) => void (storage[key] = String(value)),
+  removeItem: (key: string) => void delete storage[key],
+  clear: () => Object.keys(storage).forEach((key) => delete storage[key]),
+})) {
+  Object.defineProperty(storage, name, { value, enumerable: false })
+}
+vi.stubGlobal('localStorage', storage)
 
 const text = (value: unknown) => new Blob([typeof value === 'string' ? value : JSON.stringify(value)])
 
@@ -27,6 +41,7 @@ const picture = new Uint8Array([137, 80, 78, 71, 0, 255, 10, 13])
 beforeEach(async () => {
   await eraseAll()
   await discardSafetyCopy()
+  localStorage.clear()
 })
 
 describe('backup files', () => {
@@ -65,6 +80,22 @@ describe('backup files', () => {
     expect(parsed).toMatchObject({ format: 'dusk-and-dawn-backup', version: 2 })
     expect(parsed.records).toHaveLength(2)
     expect(raw.trim().split('\n')).toHaveLength(4)
+  })
+
+  it('reads a version 2 file that a tool has reformatted', async () => {
+    await loadAll({ dreams: [dream], habits: [habit] })
+    const raw = await (await createBackup()).blob.text()
+    const backup = await readBackup(text(JSON.stringify(JSON.parse(raw), null, 2)))
+    expect(backup.summary).toMatchObject({ dreams: 1, habits: 1 })
+    expect(backup.skipped).toBe(0)
+  })
+
+  it('reads lines split across pieces, long ones included', async () => {
+    const long = 'x'.repeat(200_000)
+    const file = new Blob(['a\r\nb', 'c\n', long.slice(0, 50_000), long.slice(50_000), '\nlast'])
+    const read: string[] = []
+    for await (const line of lines(file)) read.push(line)
+    expect(read).toEqual(['a', 'bc', long, 'last'])
   })
 
   it('still reads version 1 backups', async () => {
@@ -124,6 +155,68 @@ describe('restoring', () => {
   it('keeps no safety copy when the device was empty', async () => {
     await restoreBackup(await readBackup(text({ format: 'dusk-and-dawn-backup', version: 1, data: { dreams: [dream] } })))
     expect(await getSafetyCopy()).toBeUndefined()
+  })
+
+  it('removes an older safety copy when restoring onto an empty device', async () => {
+    await saveSafetyCopy(text('stale'))
+    await restoreBackup(await readBackup(text({ format: 'dusk-and-dawn-backup', version: 1, data: { dreams: [dream] } })))
+    expect(await getSafetyCopy()).toBeUndefined()
+  })
+
+  it('keeps a safety copy when the device only had blank nights or ticks', async () => {
+    await loadAll({ blankNights: [{ night: '2026-11-29' }] })
+    await restoreBackup(await readBackup(text({ format: 'dusk-and-dawn-backup', version: 1, data: { dreams: [dream] } })))
+    expect(await getSafetyCopy()).toBeDefined()
+    await undoRestore()
+    expect(await getAll(STORES.blankNights)).toEqual([{ night: '2026-11-29' }])
+  })
+
+  it('brings unsaved drafts back on undo, and an undo isn’t counted as a backup', async () => {
+    await loadAll({ dreams: [dream] })
+    const draft = { values: { title: 'Half', body: 'typed', mood: null, symbols: [], dreamtOn: '2026-12-01' }, base: null }
+    saveDraft(draftKey(null), draft)
+
+    await restoreBackup(await readBackup(text({ format: 'dusk-and-dawn-backup', version: 1, data: { habits: [habit] } })))
+    expect(loadDraft(draftKey(null))).toBeNull()
+    expect(lastBackupAt()).not.toBeNull()
+
+    localStorage.clear()
+    await undoRestore()
+    expect(loadDraft(draftKey(null))).toEqual(draft)
+    expect(lastBackupAt()).toBeNull()
+    expect((await getAll(STORES.dreams)).map((d) => (d as { id: string }).id)).toEqual(['d1'])
+    expect(await getSafetyCopy()).toBeUndefined()
+  })
+})
+
+describe('erasing', () => {
+  it('removes the safety copy too, so the old journal can’t be put back', async () => {
+    await loadAll({ dreams: [dream] })
+    await restoreBackup(await readBackup(text({ format: 'dusk-and-dawn-backup', version: 1, data: { habits: [habit] } })))
+    expect(await getSafetyCopy()).toBeDefined()
+    await eraseEverything()
+    expect(await getSafetyCopy()).toBeUndefined()
+    expect(await getAll(STORES.habits)).toEqual([])
+  })
+})
+
+describe('telling the app the data was replaced', () => {
+  it('tells this window once, and hears other tabs', async () => {
+    const heard = vi.fn()
+    const stop = onDataReplaced(heard)
+    try {
+      announceDataReplaced()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(heard).toHaveBeenCalledTimes(1)
+
+      const otherTab = new BroadcastChannel('dusk-and-dawn-data')
+      otherTab.postMessage('replaced')
+      otherTab.close()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(heard).toHaveBeenCalledTimes(2)
+    } finally {
+      stop()
+    }
   })
 })
 

@@ -11,7 +11,7 @@ import {
   type ThoughtKind,
 } from '../types/thought'
 import { fieldClass, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../styles/ui'
-import DictationButton from './DictationButton'
+import DictationButton, { type DictationHandle } from './DictationButton'
 import { FormError } from './TextField'
 
 // The thought-notebook twin of DreamForm: same look and autosaved drafts, without the dream-only
@@ -69,6 +69,7 @@ export default function ThoughtForm({
   const [title, setTitle] = useState(start.title)
   const [body, setBody] = useState(start.body)
   const dictationBaseRef = useRef('')
+  const dictationRef = useRef<DictationHandle>(null)
   const [dictating, setDictating] = useState(false)
   const [kind, setKind] = useState<ThoughtKind | null>(start.kind)
   const [tags, setTags] = useState<string[]>(start.tags)
@@ -89,6 +90,9 @@ export default function ThoughtForm({
   }, [draftKey, valuesJson, initial])
 
   function discardDraft() {
+    // Otherwise words still being spoken would write the draft's text back in.
+    dictationRef.current?.cancel()
+    dictationBaseRef.current = initial.body
     setTitle(initial.title)
     setBody(initial.body)
     setKind(initial.kind)
@@ -118,8 +122,17 @@ export default function ThoughtForm({
     }
   }
 
+  // Cancel throws the changes away, so the draft goes too; otherwise the next Edit offers it back.
+  function cancel() {
+    dictationRef.current?.cancel()
+    if (draftKey) clearDraft(draftKey)
+    onCancel?.()
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    // Save what's on screen: words still arriving would only land in the draft a save clears.
+    dictationRef.current?.cancel()
     if (!title.trim() || !body.trim()) {
       setError('Give it a title and write something down.')
       return
@@ -240,6 +253,7 @@ export default function ThoughtForm({
         />
         <div className="mt-2">
           <DictationButton
+            ref={dictationRef}
             onStart={() => {
               dictationBaseRef.current = body
             }}
@@ -300,7 +314,7 @@ export default function ThoughtForm({
           {submitting ? submittingLabel : submitLabel}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel} className={`w-full sm:w-auto ${secondaryButtonClass}`}>
+          <button type="button" onClick={cancel} className={`w-full sm:w-auto ${secondaryButtonClass}`}>
             Cancel
           </button>
         )}

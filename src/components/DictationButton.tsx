@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   DICTATION_LANGUAGES,
   dictationErrorMessage,
@@ -16,16 +16,24 @@ import { fieldClass } from '../styles/ui'
  * `onTranscript` gets everything said in it so far each time that changes (the whole session,
  * not just the newest phrase, so browsers that repeat phrases don't repeat words). Words still
  * being recognised show underneath until they settle. Renders nothing where the browser has no
- * speech recognition (e.g. Firefox).
+ * speech recognition (e.g. Firefox). Through `ref` the form can `cancel()` a session: listening
+ * stops at once and words not yet delivered are dropped, so nothing lands after a save or a
+ * discarded draft.
  */
+export interface DictationHandle {
+  cancel: () => void
+}
+
 export default function DictationButton({
   onStart,
   onTranscript,
   onListeningChange,
+  ref,
 }: {
   onStart: () => void
   onTranscript: (sessionText: string) => void
   onListeningChange?: (listening: boolean) => void
+  ref?: Ref<DictationHandle>
 }) {
   const [Recognizer] = useState(getRecognition)
   const [language, setLanguage] = useState<DictationLanguage>(loadDictationLanguage)
@@ -41,6 +49,20 @@ export default function DictationButton({
 
   // Stop listening when the form goes away (saved, cancelled, navigated off).
   useEffect(() => () => recognitionRef.current?.abort(), [])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      cancel() {
+        const recognition = recognitionRef.current
+        if (!recognition) return
+        // No more words from this session; onend still runs and resets the listening state.
+        recognition.onresult = null
+        recognition.abort()
+      },
+    }),
+    [],
+  )
 
   if (!Recognizer) return null
   const languageLabel = DICTATION_LANGUAGES.find((l) => l.value === language)?.label ?? language

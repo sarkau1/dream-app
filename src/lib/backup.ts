@@ -1,10 +1,10 @@
 import { blobToDataUrl, checkRecord } from './backupRecords'
 import type { StoredImage } from './dreamImages'
 import { forgetImageLinks } from './dreamImages'
-import { clearAllDrafts } from './drafts'
+import { allDrafts, clearAllDrafts, restoreDrafts } from './drafts'
 import { markBackedUp } from './backupReminder'
 import { ALL_STORES, announceDataReplaced, dumpAll, eraseAll, loadAll, type StoreName } from './localDb'
-import { saveSafetyCopy } from './safetyCopy'
+import { discardSafetyCopy, getSafetyCopy, saveSafetyCopy } from './safetyCopy'
 
 // A backup is one file holding everything on the device, pictures included (as data URLs), so it
 // can be kept somewhere safe and restored on this phone or a new one.
@@ -74,9 +74,10 @@ class BlobWriter {
   }
 }
 
-/** Everything on the device as a backup file, and what's in it. */
-export async function createBackup(): Promise<{ blob: Blob; summary: BackupSummary }> {
+/** Everything on the device as a backup file, what's in it, and how many records in all. */
+export async function createBackup(): Promise<{ blob: Blob; summary: BackupSummary; records: number }> {
   const data = await dumpAll()
+  const records = ALL_STORES.reduce((sum, store) => sum + data[store].length, 0)
   const exportedAt = new Date().toISOString()
   const out = new BlobWriter()
   out.write(`{"format":"${FORMAT}","version":${VERSION},"exportedAt":"${exportedAt}",${RECORDS_OPEN}`)
@@ -98,24 +99,31 @@ export async function createBackup(): Promise<{ blob: Blob; summary: BackupSumma
     }
   }
   out.write(`\n${RECORDS_CLOSE}\n`)
-  return { blob: out.blob('application/json'), summary: summarize(data, exportedAt) }
+  return { blob: out.blob('application/json'), summary: summarize(data, exportedAt), records }
 }
 
-/** The file's lines, read a piece at a time. */
-async function* lines(file: Blob): AsyncGenerator<string> {
+/**
+ * The file's lines, read a piece at a time. A long line (a picture) arrives over many pieces; they
+ * are collected in a list and only each new piece is searched for the line break, so reading it
+ * takes time in proportion to its length.
+ */
+export async function* lines(file: Blob): AsyncGenerator<string> {
   const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader()
-  let buffer = ''
+  let pieces: string[] = []
   for (;;) {
     const { value, done } = await reader.read()
     if (done) break
-    buffer += value
+    let start = 0
     let end: number
-    while ((end = buffer.indexOf('\n')) >= 0) {
-      yield buffer.slice(0, end).replace(/\r$/, '')
-      buffer = buffer.slice(end + 1)
+    while ((end = value.indexOf('\n', start)) >= 0) {
+      pieces.push(value.slice(start, end))
+      yield pieces.join('').replace(/\r$/, '')
+      pieces = []
+      start = end + 1
     }
+    if (start < value.length) pieces.push(value.slice(start))
   }
-  if (buffer) yield buffer
+  if (pieces.length > 0) yield pieces.join('')
 }
 
 const NOT_A_BACKUP = 'That file isn’t a Dusk & Dawn backup.'
@@ -172,52 +180,94 @@ export async function readBackup(file: Blob): Promise<Backup> {
       throw new Error('That backup file is incomplete: it may not have finished saving. Try another copy.')
     }
   } else {
-    // Version 1: the whole file is one JSON document.
-    let text = head
-    for await (const line of it) text += '\n' + line
-    const parsed = parseJson(text) as { data?: unknown } | undefined
+    // Version 1 (the whole file is one JSON document), or a version 2 file a tool has
+    // reformatted, so its records are no longer one per line: read it whole.
+    const text = [head]
+    for await (const line of it) text.push(line)
+    const parsed = parseJson(text.join('\n')) as { data?: unknown; records?: unknown } | undefined
     exportedAt = checkHeader(parsed)
-    const stores = parsed?.data
-    if (typeof stores !== 'object' || stores === null) throw new Error(NOT_A_BACKUP)
-    for (const [store, rows] of Object.entries(stores)) {
-      if (Array.isArray(rows)) for (const row of rows) add(store, row)
+    if (Array.isArray(parsed?.records)) {
+      for (const record of parsed.records as ({ store?: unknown; row?: unknown } | null)[]) {
+        add(record?.store, record?.row)
+      }
+    } else {
+      const stores = parsed?.data
+      if (typeof stores !== 'object' || stores === null) throw new Error(NOT_A_BACKUP)
+      for (const [store, rows] of Object.entries(stores)) {
+        if (Array.isArray(rows)) for (const row of rows) add(store, row)
+      }
     }
   }
 
   return { data, summary: summarize(data, exportedAt), skipped }
 }
 
+interface RestoreOptions {
+  /** Keep what's on the device (records and drafts) as a safety copy first. Default true. */
+  safetyCopy?: boolean
+  /**
+   * The backup came from a file the user has, so the device now matches a backup and the
+   * reminder can rest. False for an undo, whose data exists nowhere else. Default true.
+   */
+  fromFile?: boolean
+  /** Drafts to put back after the restore (an undo brings back the drafts it took). */
+  drafts?: Record<string, string>
+}
+
 /**
  * Replaces everything on the device with the backup's contents. Unless `safetyCopy` is false,
- * what was on the device is first kept as a safety copy (lib/safetyCopy), so this can be undone.
+ * what was on the device, unsaved drafts included, is first kept as a safety copy
+ * (lib/safetyCopy), so this can be undone.
  */
-export async function restoreBackup(backup: Backup, { safetyCopy = true } = {}) {
+export async function restoreBackup(backup: Backup, { safetyCopy = true, fromFile = true, drafts }: RestoreOptions = {}) {
   if (safetyCopy) {
     const current = await createBackup()
-    const { dreams, thoughts, habits } = current.summary
-    if (dreams + thoughts + habits > 0) {
+    const currentDrafts = allDrafts()
+    if (current.records > 0 || Object.keys(currentDrafts).length > 0) {
       try {
-        await saveSafetyCopy(current.blob)
+        await saveSafetyCopy(current.blob, currentDrafts)
       } catch {
         throw new Error(
           'There isn’t room to keep a copy of what’s on this device first. Download a backup of it, ' +
             'free some space or erase it, then restore again.',
         )
       }
+    } else {
+      // Nothing here to keep: an older copy must not linger, or Undo would bring back stale data.
+      await discardSafetyCopy()
     }
   }
   await loadAll(backup.data)
   forgetImageLinks()
   clearAllDrafts()
+  if (drafts) restoreDrafts(drafts)
   // What's on the device now is exactly what's in a backup file.
-  markBackedUp()
+  if (fromFile) markBackedUp()
   announceDataReplaced()
 }
 
-/** Erases every dream, note, habit, diary entry, picture and draft on this device. */
+/**
+ * Puts back what was on the device before the last restore, drafts included, then removes the
+ * safety copy. Not counted as a backup: that data now exists only on this device.
+ */
+export async function undoRestore() {
+  const copy = await getSafetyCopy()
+  if (!copy) throw new Error('There’s no earlier restore to undo.')
+  await restoreBackup(await readBackup(copy.blob), { safetyCopy: false, fromFile: false, drafts: copy.drafts ?? {} })
+  await discardSafetyCopy()
+}
+
+/**
+ * Erases every dream, note, habit, diary entry, picture and draft on this device, and the safety
+ * copy from the last restore, which holds the journal too.
+ */
 export async function eraseEverything() {
   await eraseAll()
   forgetImageLinks()
   clearAllDrafts()
-  announceDataReplaced()
+  try {
+    await discardSafetyCopy()
+  } finally {
+    announceDataReplaced()
+  }
 }

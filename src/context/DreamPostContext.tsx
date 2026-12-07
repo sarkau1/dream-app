@@ -22,7 +22,9 @@ export function DreamPostProvider({ children }: { children: ReactNode }) {
     () =>
       getAll<DreamPost>(STORES.dreams).then(
         (all) => {
-          setDreams(all.sort(byDreamtOnDesc))
+          const next = all.sort(byDreamtOnDesc)
+          dreamsRef.current = next
+          setDreams(next)
           setError(null)
           setLoading(false)
         },
@@ -45,7 +47,11 @@ export function DreamPostProvider({ children }: { children: ReactNode }) {
       writeTogether([STORES.dreams], (os) => os(STORES.dreams).put(dream)),
     )
     if (!result.error) {
-      setDreams((prev) => [...prev.filter((d) => d.id !== dream.id), dream].sort(byDreamtOnDesc))
+      // The ref is updated now, not after the next render, so a getDream() straight after a save
+      // (the detail page does one) sees the saved version rather than the one it replaced.
+      const next = [...dreamsRef.current.filter((d) => d.id !== dream.id), dream].sort(byDreamtOnDesc)
+      dreamsRef.current = next
+      setDreams(next)
     }
     return result
   }, [])
@@ -77,7 +83,9 @@ export function DreamPostProvider({ children }: { children: ReactNode }) {
     )
     if (result.error) return result
     void removeDreamImages([existing?.imagePath])
-    setDreams((prev) => prev.filter((dream) => dream.id !== id))
+    const next = dreamsRef.current.filter((dream) => dream.id !== id)
+    dreamsRef.current = next
+    setDreams(next)
     return result
   }, [])
 

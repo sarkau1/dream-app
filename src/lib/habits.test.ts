@@ -4,6 +4,9 @@ import {
   bestWeekday,
   currentRun,
   currentStreak,
+  daysOn,
+  habitStats,
+  withNewDays,
   dayStatus,
   describeDays,
   EVERY_DAY,
@@ -178,5 +181,98 @@ describe('currentRun', () => {
   it('keeps everything when nothing is running', () => {
     const stopped = habit({ id: 'stopped', archivedOn: '2026-09-20' })
     expect(currentRun([stopped])).toEqual([stopped])
+  })
+})
+
+describe('stopped habits stay in the record (review fix)', () => {
+  it('keeps a habit that was only stopped, even after a new habit starts', () => {
+    const run = habit({ id: 'run', name: 'Run', createdOn: '2026-09-01', archivedOn: '2026-09-20' })
+    const read = habit({ id: 'read', name: 'Read', createdOn: '2026-09-25' })
+    expect(currentRun([run, read]).map((h) => h.id)).toEqual(['run', 'read'])
+  })
+
+  it('keeps a habit stopped and then started as a brand new habit of another name the same day', () => {
+    const run = habit({ id: 'run', name: 'Run', archivedOn: TODAY })
+    const read = habit({ id: 'read', name: 'Read', createdOn: TODAY })
+    expect(currentRun([run, read]).map((h) => h.id)).toEqual(['run', 'read'])
+  })
+
+  it('drops a habit marked as replaced by "Start again", whenever it stopped', () => {
+    const old = habit({ id: 'old', archivedOn: '2026-09-10', replaced: true })
+    const fresh = habit({ id: 'fresh', createdOn: TODAY })
+    expect(currentRun([old, fresh]).map((h) => h.id)).toEqual(['fresh'])
+  })
+
+  it('trusts the flag over the same-name guess', () => {
+    const old = habit({ id: 'old', archivedOn: TODAY, replaced: false })
+    const fresh = habit({ id: 'fresh', createdOn: TODAY })
+    expect(currentRun([old, fresh]).map((h) => h.id)).toEqual(['old', 'fresh'])
+  })
+})
+
+describe('schedule changes keep the past (review fix)', () => {
+  // Every day until Mon 2026-09-28, Sundays only from then on.
+  const h = habit({ createdOn: '2026-09-01', days: [6], daysHistory: [{ until: '2026-09-28', days: EVERY_DAY }] })
+
+  it('judges past days by the schedule they had', () => {
+    expect(daysOn(h, '2026-09-22')).toEqual(EVERY_DAY)
+    expect(daysOn(h, '2026-09-28')).toEqual([6])
+    expect(dayStatus(h, ticks(), '2026-09-22', TODAY)).toBe('missed') // a Tuesday, still a miss
+    expect(dayStatus(h, ticks(), '2026-09-29', TODAY)).toBe('off') // a Tuesday under the new schedule
+  })
+
+  it('keeps old misses in the tally after narrowing the days', () => {
+    expect(tally(h, ticks(), '2026-09-01', '2026-09-27', TODAY)).toEqual({ done: 0, missed: 27 })
+  })
+
+  it('does not invent past misses after widening the days', () => {
+    const mondays = habit({ createdOn: '2026-09-01', days: EVERY_DAY, daysHistory: [{ until: TODAY, days: [0] }] })
+    // Mondays 7, 14, 21, 28 before today, all missed; nothing else.
+    expect(tally(mondays, ticks(), '2026-09-01', '2026-09-29', TODAY)).toEqual({ done: 0, missed: 4 })
+  })
+
+  it('records the old days once, from the day of the change', () => {
+    const plain = habit({ createdOn: '2026-09-01', days: EVERY_DAY })
+    expect(withNewDays(plain, [6], TODAY)).toEqual([{ until: TODAY, days: EVERY_DAY }])
+    // A second edit the same day keeps what the day began with.
+    const edited = { ...plain, days: [6], daysHistory: withNewDays(plain, [6], TODAY) }
+    expect(withNewDays(edited, [0], TODAY)).toEqual([{ until: TODAY, days: EVERY_DAY }])
+    // No change, or a habit started today: nothing to keep.
+    expect(withNewDays(plain, [...EVERY_DAY].reverse(), TODAY)).toBeUndefined()
+    expect(withNewDays(habit({ createdOn: TODAY }), [6], TODAY)).toBeUndefined()
+  })
+})
+
+describe('labels for once-a-week habits (review fix)', () => {
+  it('judges a habit that ran the whole 30 days even with only 4 days due', () => {
+    // Sundays only, started long ago, never done: 4 Sundays fall in the window ending Wed 09-30.
+    const sundays = habit({ createdOn: '2026-01-01', days: [6] })
+    expect(habitStats(sundays, ticks(), TODAY).label).toBe('neglected')
+    expect(habitLabel({ done: 3, missed: 1 }, true)).toBe('slipping')
+    expect(habitLabel({ done: 0, missed: 0 }, true)).toBe('new')
+  })
+
+  it('still waits for 5 days on a young habit', () => {
+    const young = habit({ createdOn: '2026-09-20', days: [6] })
+    expect(habitStats(young, ticks(), TODAY).label).toBe('new')
+  })
+})
+
+describe('the day a habit stops (review fix)', () => {
+  const stopped = habit({ createdOn: '2026-09-20', archivedOn: TODAY })
+
+  it('counts a tick made on the day it was stopped', () => {
+    expect(dayStatus(stopped, ticks(TODAY), TODAY, TODAY)).toBe('done')
+    expect(tally(stopped, ticks(TODAY), TODAY, TODAY, TODAY)).toEqual({ done: 1, missed: 0 })
+  })
+
+  it('does not count that day as missed when it was not ticked', () => {
+    expect(dayStatus(stopped, ticks(), TODAY, TODAY)).toBe('off')
+  })
+
+  it('has no current streak once stopped, but keeps its best', () => {
+    const t = ticks('2026-09-27', '2026-09-28', '2026-09-29')
+    expect(currentStreak(habit({ createdOn: '2026-09-20', archivedOn: '2026-09-30' }), t, TODAY)).toBe(0)
+    expect(bestStreak(habit({ createdOn: '2026-09-20', archivedOn: '2026-09-30' }), t, TODAY)).toBe(3)
   })
 })

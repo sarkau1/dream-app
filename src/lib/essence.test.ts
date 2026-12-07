@@ -64,8 +64,9 @@ describe('essenceFromHabits', () => {
   })
 
   it('doesn’t count ticks after a habit was stopped', () => {
-    const habits = [habit('a', { archivedOn: '2026-09-29' }), habit('b')]
-    // b alone makes Tuesday perfect; a's Tuesday tick is after it stopped.
+    const habits = [habit('a', { archivedOn: '2026-09-28' }), habit('b')]
+    // b alone makes Tuesday perfect; a stopped on Monday, so its Tuesday tick is after that. (A
+    // tick on the stop day itself counts; see below.)
     expect(essenceFromHabits(habits, checks({ a: ['2026-09-29'], b: ['2026-09-29'] }), TODAY)).toBe(
       ESSENCE_PER_HABIT + ESSENCE_PERFECT_DAY,
     )
@@ -79,5 +80,19 @@ describe('essenceForTick', () => {
     expect(essenceForTick(habits, checks({ a: [TODAY], b: [TODAY] }), TODAY)).toBe(
       ESSENCE_PER_HABIT + ESSENCE_PERFECT_DAY,
     )
+  })
+})
+
+describe('schedule changes and stopping (review fix)', () => {
+  it('does not turn past days perfect by narrowing the days', () => {
+    // Every day until today, Mondays only from today; Tue 09-29 was missed.
+    const h = habit('a', { days: [0], daysHistory: [{ until: TODAY, days: EVERY_DAY }] })
+    expect(isPerfectDay([h], checks({ a: ['2026-09-28'] }), '2026-09-29')).toBe(false)
+    expect(essenceFromHabits([h], checks({ a: ['2026-09-28'] }), TODAY)).toBe(ESSENCE_PER_HABIT + ESSENCE_PERFECT_DAY)
+  })
+
+  it('keeps the Essence of a tick made on the day the habit stopped', () => {
+    const h = habit('a', { createdOn: TODAY, archivedOn: TODAY })
+    expect(essenceFromHabits([h], checks({ a: [TODAY] }), TODAY)).toBe(ESSENCE_PER_HABIT)
   })
 })

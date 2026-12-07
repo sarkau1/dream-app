@@ -16,6 +16,24 @@ export interface Habit {
   sortOrder: number
   createdOn: string
   archivedOn: string | null
+  /**
+   * Earlier schedules, oldest first: `days` applied to every day before `until`. Kept when the
+   * days are edited, so past days are still judged by the schedule they had. Missing on habits
+   * whose days never changed.
+   */
+  daysHistory?: ScheduleChange[]
+  /**
+   * Set when "Start again" or a restart replaced this stopped habit with a fresh copy: the old
+   * record is then left out of Today and the Mirror (see currentRun). A habit that was only
+   * stopped keeps counting.
+   */
+  replaced?: boolean
+}
+
+export interface ScheduleChange {
+  /** The first day the next schedule applied. */
+  until: string
+  days: number[]
 }
 
 /** Each habit's ticked days. */
@@ -39,18 +57,48 @@ export function isActiveOn(habit: Habit, day: string): boolean {
   return day >= habit.createdOn && (habit.archivedOn === null || day < habit.archivedOn)
 }
 
+/**
+ * Whether a tick on `day` counts: any day the habit ran, including the day it was stopped, so
+ * stopping a habit after ticking it that day keeps the tick.
+ */
+export function countsTickOn(habit: Habit, day: string): boolean {
+  return day >= habit.createdOn && (habit.archivedOn === null || day <= habit.archivedOn)
+}
+
+/** The weekdays the habit was scheduled for on `day`, by the schedule it had then. */
+export function daysOn(habit: Habit, day: string): number[] {
+  for (const change of habit.daysHistory ?? []) {
+    if (day < change.until) return change.days
+  }
+  return habit.days
+}
+
+/**
+ * The habit's schedule history once its days change to `days` from `today` on: the old schedule
+ * is kept for the days before today. Several edits on one day keep only the schedule the day
+ * began with, and a habit started today has no past to keep.
+ */
+export function withNewDays(habit: Habit, days: number[], today: string): ScheduleChange[] | undefined {
+  const history = habit.daysHistory ?? []
+  const same = days.length === habit.days.length && days.every((d) => habit.days.includes(d))
+  if (same || today <= habit.createdOn) return habit.daysHistory
+  if (history.length > 0 && history[history.length - 1].until >= today) return history
+  return [...history, { until: today, days: habit.days }]
+}
+
 /** Whether the habit asks to be done on `day`. */
 export function isScheduledOn(habit: Habit, day: string): boolean {
-  return isActiveOn(habit, day) && habit.days.includes(weekdayIndex(day))
+  return isActiveOn(habit, day) && daysOn(habit, day).includes(weekdayIndex(day))
 }
 
 export function dayStatus(habit: Habit, checks: Set<string>, day: string, today: string): HabitDayStatus {
   if (day > today) return 'future'
   if (day < habit.createdOn) return 'before'
+  // A tick counts even on a day that's no longer scheduled (e.g. after a schedule change), and on
+  // the day the habit was stopped.
+  if (checks.has(day) && countsTickOn(habit, day)) return 'done'
   if (!isActiveOn(habit, day)) return 'off'
-  // A tick counts even on a day that's no longer scheduled (e.g. after a schedule change).
-  if (checks.has(day)) return 'done'
-  if (!habit.days.includes(weekdayIndex(day))) return 'off'
+  if (!daysOn(habit, day).includes(weekdayIndex(day))) return 'off'
   return day === today ? 'pending' : 'missed'
 }
 
@@ -83,9 +131,11 @@ function sumTallies(tallies: Tally[]): Tally {
 
 /**
  * The run of done days ending now: today if it's done, otherwise it may still end yesterday,
- * since today isn't over. Days the habit is off don't break it.
+ * since today isn't over. Days the habit is off don't break it. A stopped habit has no current
+ * streak; its best one is kept (bestStreak).
  */
 export function currentStreak(habit: Habit, checks: Set<string>, today: string): number {
+  if (habit.archivedOn !== null && habit.archivedOn <= today) return 0
   let streak = 0
   for (let day = today; day >= habit.createdOn; day = addDays(day, -1)) {
     const status = dayStatus(habit, checks, day, today)
@@ -106,9 +156,14 @@ export function bestStreak(habit: Habit, checks: Set<string>, today: string): nu
   return best
 }
 
-/** How the last 30 days went; 'new' until there are 5 scheduled days to judge. */
-export function habitLabel(last30: Tally): HabitLabel {
-  if (last30.done + last30.missed < 5) return 'new'
+/**
+ * How the last 30 days went. A habit younger than the 30 days is 'new' until there are 5
+ * scheduled days to judge; one that ran all 30 days is judged on what there is, so a once-a-week
+ * habit (4 days in most 30-day windows) still gets a label.
+ */
+export function habitLabel(last30: Tally, fullWindow = false): HabitLabel {
+  const judged = last30.done + last30.missed
+  if (judged === 0 || (!fullWindow && judged < 5)) return 'new'
   const r = rate(last30)!
   if (r >= 0.8) return 'strong'
   if (r >= 0.5) return 'slipping'
@@ -125,14 +180,15 @@ export interface HabitStats {
 }
 
 export function habitStats(habit: Habit, checks: Set<string>, today: string): HabitStats {
-  const last30 = tally(habit, checks, addDays(today, -29), today, today)
+  const from = addDays(today, -29)
+  const last30 = tally(habit, checks, from, today, today)
   return {
     habit,
     streak: currentStreak(habit, checks, today),
     best: bestStreak(habit, checks, today),
     allTime: tally(habit, checks, habit.createdOn, today, today),
     last30,
-    label: habitLabel(last30),
+    label: habitLabel(last30, habit.createdOn <= from),
   }
 }
 
@@ -229,14 +285,22 @@ export function describeDays(days: number[]): string {
 }
 
 /**
- * The habits of the current run: the running ones, plus any stopped after the run began. The run
- * begins when the oldest running habit started, so restarting (every habit stopped and started
- * fresh today, see HabitsPage) leaves the old record out of Today and the Mirror. With nothing
- * running, every habit is kept.
+ * Whether a stopped habit was replaced by a fresh copy ("Start again" or a restart, see
+ * HabitsPage). Habits replaced before the `replaced` flag existed are recognised by their copy: a
+ * habit of the same name started on the day this one stopped.
+ */
+export function isReplaced(habit: Habit, habits: Habit[]): boolean {
+  if (habit.archivedOn === null) return false
+  if (habit.replaced !== undefined) return habit.replaced
+  return habits.some(
+    (other) => other.id !== habit.id && other.name === habit.name && other.createdOn === habit.archivedOn,
+  )
+}
+
+/**
+ * The habits shown in Today and the Mirror: all of them except stopped ones replaced by a fresh
+ * copy. A habit that was only stopped stays, so its history keeps counting.
  */
 export function currentRun(habits: Habit[]): Habit[] {
-  const running = habits.filter((habit) => habit.archivedOn === null)
-  if (running.length === 0) return habits
-  const start = running.reduce((first, habit) => (habit.createdOn < first ? habit.createdOn : first), running[0].createdOn)
-  return habits.filter((habit) => habit.archivedOn === null || habit.archivedOn > start)
+  return habits.filter((habit) => !isReplaced(habit, habits))
 }

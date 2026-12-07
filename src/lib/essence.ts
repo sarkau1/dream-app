@@ -1,5 +1,5 @@
 import { addDays } from './dates'
-import { habitsDueOn, isActiveOn, type Habit, type HabitChecks } from './habits'
+import { countsTickOn, habitsDueOn, type Habit, type HabitChecks } from './habits'
 
 /** Earned for every habit ticked off. */
 export const ESSENCE_PER_HABIT = 1
@@ -27,7 +27,7 @@ export function essenceFromHabits(habits: Habit[], checks: HabitChecks, today: s
   let ticks = 0
   for (const habit of habits) {
     for (const day of checks.get(habit.id) ?? []) {
-      if (day <= today && isActiveOn(habit, day)) ticks++
+      if (day <= today && countsTickOn(habit, day)) ticks++
     }
   }
   let day = habits.reduce((first, habit) => (habit.createdOn < first ? habit.createdOn : first), today)

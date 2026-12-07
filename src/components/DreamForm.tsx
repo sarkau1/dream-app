@@ -20,7 +20,7 @@ import {
   type DreamMood,
 } from '../types/dream'
 import { fieldClass, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../styles/ui'
-import DictationButton from './DictationButton'
+import DictationButton, { type DictationHandle } from './DictationButton'
 import { FormError } from './TextField'
 
 // How many of the user's most used signs to offer as one-tap chips.
@@ -91,6 +91,7 @@ export default function DreamForm({
   const [body, setBody] = useState(start.body)
   // The text as it was when voice typing started, and whether it's listening now.
   const dictationBaseRef = useRef('')
+  const dictationRef = useRef<DictationHandle>(null)
   const [dictating, setDictating] = useState(false)
   const [mood, setMood] = useState<DreamMood | null>(start.mood)
   const [symbols, setSymbols] = useState<string[]>(start.symbols)
@@ -128,6 +129,9 @@ export default function DreamForm({
   }, [draftKey, valuesJson, initial])
 
   function discardDraft() {
+    // Otherwise words still being spoken would write the draft's text back in.
+    dictationRef.current?.cancel()
+    dictationBaseRef.current = initial.body
     setTitle(initial.title)
     setBody(initial.body)
     setMood(initial.mood)
@@ -199,8 +203,17 @@ export default function DreamForm({
     }
   }
 
+  // Cancel throws the changes away, so the draft goes too; otherwise the next Edit offers it back.
+  function cancel() {
+    dictationRef.current?.cancel()
+    if (draftKey) clearDraft(draftKey)
+    onCancel?.()
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    // Save what's on screen: words still arriving would only land in the draft a save clears.
+    dictationRef.current?.cancel()
     if (!title.trim() || !body.trim()) {
       setError('Give your dream a title and describe what happened.')
       return
@@ -325,6 +338,7 @@ export default function DreamForm({
         />
         <div className="mt-2">
           <DictationButton
+            ref={dictationRef}
             // Each session's words go after what was written when it started, replacing that
             // session's earlier transcript rather than adding to it.
             onStart={() => {
@@ -494,7 +508,7 @@ export default function DreamForm({
         {onCancel && (
           <button
             type="button"
-            onClick={onCancel}
+            onClick={cancel}
             className={`w-full sm:w-auto ${secondaryButtonClass}`}
           >
             Cancel

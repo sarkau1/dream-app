@@ -17,6 +17,16 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 const oneOf = <T extends string>(options: readonly T[], value: unknown): T | null =>
   options.includes(value as T) ? (value as T) : null
 
+const weekdays = (value: unknown): number[] | null =>
+  Array.isArray(value) ? value.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6) : null
+
+/** A habit's earlier schedules, keeping only well-formed entries, oldest first. */
+const scheduleHistory = (value: unknown): { until: string; days: number[] }[] =>
+  (Array.isArray(value) ? value : [])
+    .filter((entry): entry is Row => typeof entry === 'object' && entry !== null && isDay((entry as Row).until))
+    .map((entry) => ({ until: entry.until as string, days: weekdays(entry.days) ?? EVERY_DAY }))
+    .sort((a, b) => a.until.localeCompare(b.until))
+
 const CHECKS: Record<Exclude<StoreName, 'images'>, (row: Row) => Row | null> = {
   dreams: (row) =>
     isString(row.id) && isString(row.title) && isString(row.body) && isDay(row.dreamtOn)
@@ -49,11 +59,13 @@ const CHECKS: Record<Exclude<StoreName, 'images'>, (row: Row) => Row | null> = {
       ? {
           ...row,
           emoji: isString(row.emoji) ? row.emoji : null,
-          days: Array.isArray(row.days)
-            ? row.days.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
-            : EVERY_DAY,
+          days: weekdays(row.days) ?? EVERY_DAY,
           sortOrder: typeof row.sortOrder === 'number' && Number.isFinite(row.sortOrder) ? row.sortOrder : 0,
           archivedOn: isDay(row.archivedOn) ? row.archivedOn : null,
+          // Earlier schedules (see Habit.daysHistory): broken entries are dropped, and a habit
+          // without any keeps none.
+          ...(row.daysHistory !== undefined && { daysHistory: scheduleHistory(row.daysHistory) }),
+          ...(row.replaced !== undefined && { replaced: row.replaced === true }),
         }
       : null,
 

@@ -1,5 +1,5 @@
 import { addDays, todayLocal } from './dates'
-import type { Habit, HabitChecks } from './habits'
+import { withNewDays, type Habit, type HabitChecks } from './habits'
 import { attempt, get, getAll, put, remove, storageError, STORES, writeTogether } from './localDb'
 
 // Reads and writes the habits and their ticks on this device. The honesty rules the app is
@@ -70,29 +70,60 @@ export async function addHabit(input: HabitInput, sortOrder: number, today: stri
   return { habit: result.error ? null : (habit as Habit), error: result.error }
 }
 
-async function change(id: string, changes: Partial<Habit>): Result {
+const NOT_FOUND = 'That habit could not be found. It may already be gone.'
+
+async function change(id: string, changes: (habit: Habit) => Partial<Habit> | string) {
   try {
     const habit = await get<Habit>(STORES.habits, id)
-    if (!habit) return { error: 'That habit could not be found. It may already be gone.' }
-    await put(STORES.habits, { ...habit, ...changes })
-    return { error: null }
+    if (!habit) return { habit: null, error: NOT_FOUND }
+    const changed = changes(habit)
+    if (typeof changed === 'string') return { habit: null, error: changed }
+    const next = { ...habit, ...changed }
+    await put(STORES.habits, next)
+    return { habit: next as Habit, error: null }
   } catch (error) {
-    return { error: storageError(error) }
+    return { habit: null, error: storageError(error) }
   }
 }
 
-export async function updateHabit(id: string, input: HabitInput): Result {
+/**
+ * Saves a habit's name, emoji and days. A change of days applies from today on: the old ones are
+ * kept for the days before (see withNewDays), so editing can't rewrite the record.
+ */
+export async function updateHabit(id: string, input: HabitInput) {
   const invalid = validate(input)
-  if (invalid) return { error: invalid }
-  return change(id, { name: input.name.trim(), emoji: input.emoji, days: input.days })
+  if (invalid) return { habit: null, error: invalid }
+  return change(id, (habit) => ({
+    name: input.name.trim(),
+    emoji: input.emoji,
+    days: input.days,
+    daysHistory: withNewDays(habit, input.days, todayLocal()),
+  }))
 }
 
-/** Stop a habit from `day`, or bring it back with null. */
-export async function setArchived(id: string, day: string | null): Result {
-  if (day !== null && day < addDays(todayLocal(), -1)) {
+/**
+ * Stop a habit from `day` (today or yesterday, and not before it started), or bring it back with
+ * null. `replaced` marks it as replaced by a fresh copy, which leaves it out of view (currentRun).
+ */
+export async function setArchived(id: string, day: string | null, replaced = false): Result {
+  const today = todayLocal()
+  if (day !== null && day < addDays(today, -1)) {
     return { error: 'A habit can only be stopped from today, not from a day in the past.' }
   }
-  return change(id, { archivedOn: day })
+  if (day !== null && day > today) return { error: 'A habit can only be stopped from today.' }
+  const { error } = await change(id, (habit) => {
+    if (day !== null && day < habit.createdOn) return 'A habit can’t be stopped before the day it started.'
+    return day === null ? { archivedOn: null, replaced: false } : { archivedOn: day, replaced }
+  })
+  return { error }
+}
+
+/** Marks a stopped habit as replaced by a fresh copy ("Start again"), leaving it out of view. */
+export async function markReplaced(id: string): Result {
+  const { error } = await change(id, (habit) =>
+    habit.archivedOn === null ? 'Only a stopped habit can be started again.' : { replaced: true },
+  )
+  return { error }
 }
 
 /** Erases the habit and every tick; stopping it (setArchived) is the way that keeps the record. */

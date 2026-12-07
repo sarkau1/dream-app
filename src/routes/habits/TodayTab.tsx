@@ -147,7 +147,11 @@ export default function TodayTab({
 }) {
   const yesterday = addDays(today, -1)
   // Yesterday stays fixable (you forgot to tick), then it's locked for good.
-  const [chosenDay, setDay] = useState<'today' | 'yesterday'>('today')
+  // The choice is remembered with the date it was made on, so it goes back to Today when the
+  // date moves on (past midnight, the old "yesterday" is no longer open).
+  const [choice, setChoice] = useState<{ day: 'today' | 'yesterday'; on: string }>({ day: 'today', on: today })
+  const chosenDay = choice.on === today ? choice.day : 'today'
+  const setDay = (value: 'today' | 'yesterday') => setChoice({ day: value, on: today })
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [reordering, setReordering] = useState(false)

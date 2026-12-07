@@ -2,16 +2,17 @@
 // connection. Everything the app keeps is on the device, so offline it works fully: only the
 // one-time import from the old online version needs the network.
 //
-// - Pages: network first, so every deploy reaches users on their next open. Each page that loads
-//   is kept as the app shell; without a connection the last shell is served, and offline.html
-//   only if there is none yet (the very first visit was interrupted).
+// - Pages: network first, so every deploy reaches users on their next open. Each app page that
+//   loads is kept as the app shell; without a connection the last shell is served, and
+//   offline.html only if there is none yet (the very first visit was interrupted). Static pages
+//   such as privacy.html are never kept as the shell, or the app would open to them offline.
 // - Built files (assets/, named by content hash): cache first. After each page load the worker
 //   reads the build's asset-manifest.json, downloads every file of that build (including pages
 //   not opened yet) and drops files from older builds.
 //
 // Nothing here needs changing when the app changes. Bump VERSION only when this file's own
 // logic changes: the browser installs the new worker and activate() clears the old caches.
-const VERSION = 'v3'
+const VERSION = 'v4'
 const SHELL_CACHE = `shell-${VERSION}`
 const ASSET_CACHE = `assets-${VERSION}`
 
@@ -96,12 +97,16 @@ async function cacheFirst(request) {
   return response
 }
 
+// A file such as privacy.html or offline.html, rather than one of the app's routes (/journal).
+const isStaticPage = (url) => url.pathname.endsWith('.html') && !url.pathname.endsWith('/index.html')
+
 async function page(event) {
+  const staticPage = isStaticPage(new URL(event.request.url))
   try {
     const response = await fetch(event.request)
     // GitHub Pages answers deep links (/journal) with the app under a 404 status (see deploy.yml),
-    // so any HTML page is the app shell.
-    if (response.headers.get('content-type')?.includes('text/html') && response.status < 500) {
+    // so any HTML page at an app route is the app shell.
+    if (!staticPage && response.headers.get('content-type')?.includes('text/html') && response.status < 500) {
       const cache = await caches.open(SHELL_CACHE)
       event.waitUntil(
         cache
@@ -112,6 +117,7 @@ async function page(event) {
     }
     return response
   } catch {
+    if (staticPage) return (await caches.match(event.request)) ?? (await caches.match(OFFLINE_URL)) ?? Response.error()
     return (await caches.match(APP_SHELL)) ?? (await caches.match(OFFLINE_URL)) ?? Response.error()
   }
 }

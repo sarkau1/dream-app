@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { eraseEverything } from '../lib/backup'
 import { attemptUnlock, hasPin, removePin, RELOCK_AFTER_MS, waitBeforeAttempt } from '../lib/appLock'
 import { dangerButtonClass, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../styles/ui'
@@ -162,15 +163,22 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
 export default function AppLock({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(hasPin)
   const [opened, setOpened] = useState(() => !hasPin())
+  // While the app is in the background with a PIN set, the journal is covered at once, so the
+  // phone's app switcher snapshot (and the first frame on return) never shows it. Whether the PIN
+  // is needed is decided on return.
+  const [covered, setCovered] = useState(false)
 
   useEffect(() => {
     let hiddenAt: number | null = null
     const onVisibility = () => {
       if (document.hidden) {
-        hiddenAt = Date.now()
-      } else if (hiddenAt !== null) {
-        if (Date.now() - hiddenAt >= RELOCK_AFTER_MS && hasPin()) setLocked(true)
+        hiddenAt = performance.now()
+        // Render the cover now, not on React's schedule: the snapshot is taken right away.
+        if (hasPin()) flushSync(() => setCovered(true))
+      } else {
+        if (hiddenAt !== null && performance.now() - hiddenAt >= RELOCK_AFTER_MS && hasPin()) setLocked(true)
         hiddenAt = null
+        setCovered(false)
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
@@ -191,6 +199,11 @@ export default function AppLock({ children }: { children: ReactNode }) {
             setOpened(true)
           }}
         />
+      )}
+      {covered && !locked && (
+        <div aria-hidden className="fixed inset-0 z-[100] flex items-center justify-center bg-midnight-950">
+          <LogoMark className="size-16" />
+        </div>
       )}
     </>
   )

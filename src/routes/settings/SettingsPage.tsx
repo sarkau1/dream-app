@@ -4,7 +4,7 @@ import TextField, { FormError } from '../../components/TextField'
 import { useDreamPosts } from '../../context/useDreamPosts'
 import { useHabits } from '../../context/useHabits'
 import { checkPin, hasPin, PIN_PATTERN, removePin, setPin } from '../../lib/appLock'
-import { eraseEverything, readBackup, restoreBackup, type Backup } from '../../lib/backup'
+import { eraseEverything, readBackup, restoreBackup, undoRestore, type Backup } from '../../lib/backup'
 import { lastBackupAt, markBackedUp } from '../../lib/backupReminder'
 import { todayLocal } from '../../lib/dates'
 import { discardSafetyCopy, getSafetyCopy, type SafetyCopy } from '../../lib/safetyCopy'
@@ -168,8 +168,7 @@ function UndoRestoreSection({ copy, onChange }: { copy: SafetyCopy; onChange: ()
     }
     const ok = await submit.run(async () => {
       try {
-        await restoreBackup(await readBackup(copy.blob), { safetyCopy: false })
-        await discardSafetyCopy()
+        await undoRestore()
         return { error: null }
       } catch (error) {
         return { error: errorText(error) }

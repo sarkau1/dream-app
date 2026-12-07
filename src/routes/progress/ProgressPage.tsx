@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import DreamCardSkeleton from '../../components/DreamCardSkeleton'
 import { FormError } from '../../components/TextField'
 import { useDreamPosts } from '../../context/useDreamPosts'
-import { formatDreamDate, todayLocal } from '../../lib/dates'
+import { formatDreamDate } from '../../lib/dates'
 import { CALENDAR_WEEKS, progressFromDreams, type CalendarDay, type Milestone } from '../../lib/progress'
 import { useBlankNights } from '../../lib/blankNights'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
+import { useToday } from '../../lib/useToday'
 import { cardClass, primaryButtonClass } from '../../styles/ui'
 
 const NEW_DREAM = '/dreams/new'
@@ -178,9 +179,10 @@ export default function ProgressPage() {
   useDocumentTitle('Progress')
   const { myDreams, loadingMyDreams, myDreamsError } = useDreamPosts()
   const { nights: blankNights } = useBlankNights()
+  const today = useToday()
   const progress = useMemo(
-    () => progressFromDreams(myDreams, todayLocal(), blankNights),
-    [myDreams, blankNights],
+    () => progressFromDreams(myDreams, today, blankNights),
+    [myDreams, today, blankNights],
   )
 
   let content

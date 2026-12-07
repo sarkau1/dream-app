@@ -85,7 +85,14 @@ function failures(): Failures {
   return readJson<Failures>(FAILURES_KEY) ?? { count: 0, until: 0 }
 }
 
+/**
+ * The current wait measured on the monotonic clock (performance.now), which moving the device's
+ * clock doesn't change. It lasts as long as this page; across reloads the stored wait applies.
+ */
+let sessionUntil = 0
+
 function clearFailures() {
+  sessionUntil = 0
   try {
     localStorage.removeItem(FAILURES_KEY)
   } catch {
@@ -95,7 +102,20 @@ function clearFailures() {
 
 /** Milliseconds until another attempt is accepted (0 = now). */
 export function waitBeforeAttempt(now = Date.now()): number {
-  return Math.max(0, failures().until - now)
+  return Math.max(0, failures().until - now, sessionUntil - performance.now())
+}
+
+/** Counts one more wrong PIN (re-reading the count so other tabs' misses are kept). */
+function recordFailure(now: number): number {
+  const count = failures().count + 1
+  const waitMs = waitAfterFailures(count)
+  sessionUntil = performance.now() + waitMs
+  try {
+    localStorage.setItem(FAILURES_KEY, JSON.stringify({ count, until: now + waitMs } satisfies Failures))
+  } catch {
+    // Storage blocked: no slowdown across reloads, but the PIN still isn't accepted.
+  }
+  return waitMs
 }
 
 /** The wait after the `count`th wrong PIN in a row. */
@@ -105,21 +125,17 @@ export function waitAfterFailures(count: number): number {
 
 /**
  * Tries a PIN, counting wrong ones so guessing gets slow. Kept across reloads, so closing the
- * app doesn't reset the wait.
+ * app doesn't reset the wait. The attempt is counted as a miss before the (slow) check runs, and
+ * cleared only if the PIN is right, so lock screens in several tabs can't each slip a guess in
+ * during the check.
  */
 export async function attemptUnlock(pin: string, now = Date.now()): Promise<{ ok: boolean; waitMs: number }> {
   const wait = waitBeforeAttempt(now)
   if (wait > 0) return { ok: false, waitMs: wait }
+  const waitMs = recordFailure(now)
   if (await checkPin(pin)) {
     clearFailures()
     return { ok: true, waitMs: 0 }
-  }
-  const count = failures().count + 1
-  const waitMs = waitAfterFailures(count)
-  try {
-    localStorage.setItem(FAILURES_KEY, JSON.stringify({ count, until: now + waitMs } satisfies Failures))
-  } catch {
-    // Storage blocked: no slowdown, but the PIN still isn't accepted.
   }
   return { ok: false, waitMs }
 }

@@ -1,6 +1,7 @@
-// Before a restore replaces what's on the device, a backup of it is kept here so the restore can
-// be undone. It's in its own small database, apart from the app's data (lib/localDb), so backups,
-// restores and "Erase everything" never touch it. Only the latest copy is kept.
+// Before a restore replaces what's on the device, a backup of it (and of any unsaved drafts) is
+// kept here so the restore can be undone. It's in its own small database, apart from the app's
+// data (lib/localDb), so backups and restores leave it alone. "Erase everything" (and "Forgot your
+// PIN?") removes it too, since it holds the journal. Only the latest copy is kept.
 
 const DB_NAME = 'dusk-and-dawn-safety'
 const STORE = 'copies'
@@ -11,6 +12,8 @@ export interface SafetyCopy {
   /** A backup file (lib/backup), as made by createBackup. */
   blob: Blob
   takenAt: string
+  /** Unsaved drafts at the time (lib/drafts allDrafts); missing in copies kept before this. */
+  drafts?: Record<string, string>
 }
 
 function open(): Promise<IDBDatabase> {
@@ -37,8 +40,8 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
   }
 }
 
-export async function saveSafetyCopy(blob: Blob): Promise<void> {
-  const copy: SafetyCopy = { id: ID, blob, takenAt: new Date().toISOString() }
+export async function saveSafetyCopy(blob: Blob, drafts: Record<string, string> = {}): Promise<void> {
+  const copy: SafetyCopy = { id: ID, blob, takenAt: new Date().toISOString(), drafts }
   await run('readwrite', (store) => store.put(copy))
 }
 

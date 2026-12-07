@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   attemptUnlock,
   checkPin,
@@ -24,7 +24,15 @@ globalThis.localStorage = {
   },
 }
 
-beforeEach(() => store.clear())
+// The wait is also kept on the monotonic clock; tests move it along with `now`.
+let mono = 0
+vi.spyOn(performance, 'now').mockImplementation(() => mono)
+
+beforeEach(() => {
+  store.clear()
+  removePin()
+  mono = 0
+})
 
 describe('app lock', () => {
   it('sets, checks and removes a PIN without storing it', async () => {
@@ -53,10 +61,34 @@ describe('app lock', () => {
     for (let i = 1; i < FREE_ATTEMPTS; i++) expect(await attemptUnlock('0000', now)).toEqual({ ok: false, waitMs: 0 })
     expect(await attemptUnlock('0000', now)).toEqual({ ok: false, waitMs: FIRST_WAIT_MS })
     // Even the right PIN waits.
+    mono = 1000
     expect((await attemptUnlock('2468', now + 1000)).ok).toBe(false)
     expect(waitBeforeAttempt(now + 1000)).toBe(FIRST_WAIT_MS - 1000)
+    mono = FIRST_WAIT_MS
     expect((await attemptUnlock('2468', now + FIRST_WAIT_MS)).ok).toBe(true)
     expect(waitBeforeAttempt(now + FIRST_WAIT_MS)).toBe(0)
+  })
+
+  it('isn’t skipped by moving the device clock forward', async () => {
+    await setPin('2468')
+    const now = 1_000_000
+    for (let i = 0; i < FREE_ATTEMPTS; i++) await attemptUnlock('0000', now)
+    mono = 1000
+    const clockMoved = now + 10 * FIRST_WAIT_MS
+    expect(waitBeforeAttempt(clockMoved)).toBe(FIRST_WAIT_MS - 1000)
+    expect((await attemptUnlock('2468', clockMoved)).ok).toBe(false)
+  })
+
+  it('counts a try before checking it, so guesses at the same time all count', async () => {
+    await setPin('2468')
+    const now = 1_000_000
+    for (let i = 1; i < FREE_ATTEMPTS; i++) await attemptUnlock('0000', now)
+    // Two lock screens (tabs) guessing at once: the second must already have to wait.
+    const [first, second] = await Promise.all([attemptUnlock('0000', now), attemptUnlock('1111', now)])
+    expect(first).toEqual({ ok: false, waitMs: FIRST_WAIT_MS })
+    expect(second.ok).toBe(false)
+    expect(second.waitMs).toBe(FIRST_WAIT_MS)
+    expect(JSON.parse(store.get('dreamapp:pin-failures')!).count).toBe(FREE_ATTEMPTS)
   })
 
   it('doubles the wait after each further miss', () => {
