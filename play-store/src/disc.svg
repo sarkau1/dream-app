@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Dusk & Dawn app icon: the waking (dawn) and sleeping (dusk) halves as one turning disc, like
+       the home page. Full-bleed so Android can crop it to any shape ("maskable"); everything that
+       matters stays inside the central safe circle (radius 40%). -->
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="45%" r="72%">
+      <stop offset="0" stop-color="#292361"/>
+      <stop offset="0.55" stop-color="#14122f"/>
+      <stop offset="1" stop-color="#05040f"/>
+    </radialGradient>
+    <linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff7e0"/>
+      <stop offset="0.6" stop-color="#ffd28a"/>
+      <stop offset="1" stop-color="#ff9e7a"/>
+    </linearGradient>
+    <linearGradient id="dusk" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c5cff"/>
+      <stop offset="1" stop-color="#1d1a45"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+  </defs>
+  <circle cx="256" cy="256" r="150" fill="#9b7fff" opacity="0.55" filter="url(#glow)"/>
+  <!-- The disc: radius 150, turned a little so it reads as motion. -->
+  <g transform="translate(256 256) rotate(-30) scale(3.125)">
+    <path d="M0,-48 A48,48 0 0 1 0,48 A24,24 0 0 1 0,0 A24,24 0 0 0 0,-48 Z" fill="url(#dawn)"/>
+    <path d="M0,-48 A48,48 0 0 1 0,48 A24,24 0 0 1 0,0 A24,24 0 0 0 0,-48 Z" fill="url(#dusk)" transform="rotate(180)"/>
+    <circle cy="24" r="7" fill="#1d1a45"/>
+    <circle cy="-24" r="7" fill="#ffe7b0"/>
+    <circle r="48" fill="none" stroke="#d9ccff" stroke-opacity="0.45" stroke-width="1"/>
+  </g>
+  <circle cx="132" cy="140" r="4" fill="#d9ccff" opacity="0.8"/>
+  <circle cx="390" cy="118" r="5" fill="#8ff2da"/>
+  <circle cx="396" cy="380" r="3.5" fill="#d9ccff" opacity="0.7"/>
+</svg>
